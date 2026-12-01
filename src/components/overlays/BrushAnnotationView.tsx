@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { BrushAnnotation, PaneComputedScale, XScale } from '../../charting/types';
-import { resolveFractionalIndex } from '../../charting/scales';
+import { resolveFractionalIndex, timeAtFractionalIndex } from '../../charting/scales';
 import { smoothPath, type PixelPoint } from '../../drawing/geometry';
 import useAnnotationDrag from './useAnnotationDrag';
 import { HIT_AREA_WIDTH, DRAG_HANDLE_SIZE } from './annotationConstants';
@@ -154,7 +154,12 @@ const BrushAnnotationView: React.FC<BrushAnnotationViewProps> = ({
       const rawInvert = xs.invert(refX + dx);
       const rawValue = rawInvert instanceof Date ? rawInvert.getTime() : (rawInvert as number);
       if (!Number.isFinite(rawValue)) return;
-      const newTime = indexToTime ? indexToTime(Math.round(rawValue)) : rawValue;
+      // Under compressGaps the pointer sits at a fractional index: move by the time there, as the stroke is drawn
+      // (a whole-bar step would jump the stroke by up to half a bar on the first move).
+      const newTime = compressedTimes && compressedTimes.length > 1
+        ? timeAtFractionalIndex(compressedTimes, rawValue)
+        : indexToTime ? indexToTime(Math.round(rawValue)) : rawValue;
+      if (newTime === undefined) return;
       if (!Number.isFinite(newTime)) return;
       dTime = newTime - ref.t;
     }

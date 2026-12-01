@@ -155,3 +155,53 @@ describe('DrawingController: point tools', () => {
     expect(controller.draft).toBeNull();
   });
 });
+
+describe('DrawingController: what the chart asks it', () => {
+  it('owns the click that ends its gesture, once, even after the host disarms the tool on commit', () => {
+    const { controller, commits } = setup('hline');
+    controller.pointerDown(ev(10, 10));
+    controller.pointerUp(ev(10, 10));
+    expect(commits).toHaveLength(1);
+    controller.setTool(null); // a one-shot host clears activeTool in onAnnotationCreate
+    expect(controller.consumeClick()).toBe(true);
+    expect(controller.consumeClick()).toBe(false);
+  });
+
+  it('a press it does not take (no tool, other button, outside the pane) leaves the click to the host', () => {
+    const { controller } = setup('brush');
+    controller.pointerDown(ev(0, 0));
+    controller.pointerUp(ev(0, 0));
+    controller.pointerDown(ev(0, 0, 2, 2));
+    expect(controller.consumeClick()).toBe(false);
+    controller.setTool(null);
+    controller.pointerDown(ev(0, 0));
+    expect(controller.consumeClick()).toBe(false);
+  });
+
+  it('starts a gesture only where the converter allows (the price pane), then follows the pointer out of it', () => {
+    const commits: DrawingDraft[] = [];
+    const paneOnly: DrawingConverter = { ...converter, canStart: (_x, y) => y <= 400 };
+    const controller = new DrawingController({ converter: () => paneOnly, onCommit: (d) => commits.push(d) });
+    controller.setTool(tool('hline'));
+    expect(controller.pointerDown(ev(10, 500))).toBe(false);
+    expect(controller.consumeClick()).toBe(false);
+    controller.setTool(tool('brush'));
+    expect(controller.pointerDown(ev(10, 300))).toBe(true);
+    controller.pointerMove(ev(40, 450));
+    controller.pointerUp(ev(80, 600));
+    expect(commits).toHaveLength(1);
+  });
+
+  it('Escape drops a placement in progress first, then asks to disarm', () => {
+    const { controller } = setup('trendline');
+    controller.pointerDown(ev(10, 10));
+    controller.pointerUp(ev(10, 10));
+    expect(controller.escape()).toBe('cancelled');
+    expect(controller.draft).toBeNull();
+    expect(controller.escape()).toBe('exit');
+    controller.setTool(tool('brush'));
+    controller.pointerDown(ev(0, 0));
+    expect(controller.escape()).toBe('cancelled');
+    expect(controller.capturing).toBe(false);
+  });
+});

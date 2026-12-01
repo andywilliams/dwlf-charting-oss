@@ -1315,7 +1315,10 @@ export interface DWLFChartProps {
    * during a freehand stroke, so the host does not re-render while one is drawn.
    */
   onDraftChange?: (draft: DrawingDraft | null) => void;
-  /** Snap drawn points to the nearest candle's time (default false: points sit where the pointer is). */
+  /**
+   * Snap drawn points to the nearest candle's time. Default: point tools snap (their time labels
+   * read as a bar's), a freehand stroke does not (it sits where it was drawn). Set to force either.
+   */
   snapToCandles?: boolean;
   /** Colour and width of the drawing preview (default #3b82f6, 2px: `createBrushAnnotation`'s defaults). */
   drawingStyle?: { color?: string; lineWidth?: number };
@@ -1395,7 +1398,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     onToolChange,
     onAnnotationCreate,
     onDraftChange,
-    snapToCandles = false,
+    snapToCandles,
     drawingStyle,
   },
   ref,
@@ -1840,25 +1843,37 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const hover = sharedCrosshair ? hoverState : null;
 
-  // Drawing (DWLF-997/998): pixel ↔ data on the price pane, with time between candles unless snapping.
+  // Annotations are linear-price objects (README, log price scale): no drawing on a log price pane.
+  const priceIsLog = paneScales.price?.type === 'log';
+  const armedTool = useMemo<DrawingTool | null>(() => {
+    if (!activeTool || priceIsLog) return null;
+    return drawingTools.find((tool) => tool.id === activeTool)
+      ?? { id: activeTool, label: activeTool, group: 'custom', icon: '', points: 1 };
+  }, [activeTool, drawingTools, priceIsLog]);
+  // Point tools land on a candle's time unless told otherwise (their labels show it); a freehand stroke sits where it was drawn.
+  const snapDrawn = snapToCandles ?? armedTool?.points !== 'freehand';
+
+  // Drawing (DWLF-997/998): pixel ↔ data on the price pane. A gesture starts only inside the pane;
+  // once started it follows the pointer, held to the pane's height.
   const drawingConverter = useMemo<DrawingConverter>(() => {
     const paneRect = paneRectMap.get('price');
     const scale = paneScales.price;
     const indexToRaw = compressedTimeData?.indexToRaw;
     return {
+      canStart: (_x, y) => Boolean(paneRect && scale && y >= paneRect.y && y <= paneRect.y + paneRect.height),
       toData: (x, y) => {
         if (!paneRect || !scale) return null;
-        const price = scale.invert(y - paneRect.y);
+        const price = scale.invert(Math.max(0, Math.min(paneRect.height, y - paneRect.y)));
         const inverted = xScale.invert(x);
         const value = inverted instanceof Date ? inverted.valueOf() : Number(inverted);
         if (!Number.isFinite(price) || !Number.isFinite(value)) return null;
         let time: number | undefined;
         if (indexToRaw) {
-          time = snapToCandles
+          time = snapDrawn
             ? indexToRaw[Math.max(0, Math.min(indexToRaw.length - 1, Math.round(value)))]
             : timeAtFractionalIndex(indexToRaw, value);
         } else {
-          time = snapToCandles ? findClosestTime(times, value) : value;
+          time = snapDrawn ? findClosestTime(times, value) : value;
         }
         return time !== undefined && Number.isFinite(time) ? { time: Math.round(time), price } : null;
       },
@@ -1871,15 +1886,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
       },
     };
-  }, [paneRectMap, paneScales, compressedTimeData, xScale, times, snapToCandles]);
-
-  // Annotations are linear-price objects (README, log price scale): no drawing on a log price pane.
-  const priceIsLog = paneScales.price?.type === 'log';
-  const armedTool = useMemo<DrawingTool | null>(() => {
-    if (!activeTool || priceIsLog) return null;
-    return drawingTools.find((tool) => tool.id === activeTool)
-      ?? { id: activeTool, label: activeTool, group: 'custom', icon: '', points: 1 };
-  }, [activeTool, drawingTools, priceIsLog]);
+  }, [paneRectMap, paneScales, compressedTimeData, xScale, times, snapDrawn]);
 
   const drawing = useDrawingMode({
     tool: armedTool,
@@ -2009,8 +2016,10 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const handleSeriesClick = useCallback(
     (event: React.MouseEvent<SVGSVGElement, MouseEvent>) => {
-      // An armed tool owns the click: it is a point of the drawing, not a canvas or series click.
-      if (drawingArmed || !sharedCrosshair || !svgRef.current) return;
+      // An armed tool owns the click: it is a point of the drawing, not a canvas or series click. The click
+      // that ends a drawing gesture is dropped even if the host disarmed the tool on commit (one-shot tools).
+      const drawingClick = drawing.consumeClick();
+      if (drawingClick || drawingArmed || !sharedCrosshair || !svgRef.current) return;
 
       let time: number;
       let perPane: HoverState['perPane'];
@@ -2205,6 +2214,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       getRawTimeFromValue,
       onChartCanvasClick,
       drawingArmed,
+      drawing,
     ],
   );
 

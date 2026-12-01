@@ -29,6 +29,8 @@ export interface DrawingPointerEvent {
 export interface DrawingConverter {
   toData(x: number, y: number): DataPoint | null;
   toPixel(point: DataPoint): PixelPoint | null;
+  /** Whether a gesture may start here (the price pane); a gesture that starts here may then leave it. Default: anywhere. */
+  canStart?(x: number, y: number): boolean;
 }
 
 export interface DrawingControllerOptions {
@@ -74,6 +76,9 @@ export class DrawingController {
 
   private readonly down = new Set<number>();
 
+  /** The last pointer gesture was the controller's: the click that ends it belongs to the drawing too. */
+  private owned = false;
+
   constructor(private readonly options: DrawingControllerOptions) {}
 
   setTool(tool: DrawingTool | null): void {
@@ -109,9 +114,37 @@ export class DrawingController {
     this.down.clear();
   }
 
+  /**
+   * The click the browser sends after a gesture: true (and consumed) when the gesture was the
+   * controller's, so the chart drops it even if the host disarmed the tool on commit in between.
+   */
+  consumeClick(): boolean {
+    const owned = this.owned;
+    this.owned = false;
+    return owned;
+  }
+
+  /** Escape: drops a placement in progress (`cancelled`), or with none asks to disarm (`exit`). */
+  escape(): 'cancelled' | 'exit' {
+    if (this.capturing || this.draft) {
+      this.reset();
+      return 'cancelled';
+    }
+    return 'exit';
+  }
+
   /** Returns true when the event is the controller's (the chart then captures the pointer and stops pan). */
   pointerDown(e: DrawingPointerEvent): boolean {
+    const handled = this.startGesture(e);
+    // A second finger joins a gesture already owned; any other press not handled is the host's.
+    if (handled) this.owned = true;
+    else if (this.down.size === 0) this.owned = false;
+    return handled;
+  }
+
+  private startGesture(e: DrawingPointerEvent): boolean {
     if (!this.tool || e.button !== 0) return false;
+    if (this.down.size === 0 && this.options.converter().canStart?.(e.x, e.y) === false) return false;
     this.down.add(e.pointerId);
     if (this.down.size > 1) {
       // A second finger: a pinch, not a drawing. Drop the gesture; the placed points stay.

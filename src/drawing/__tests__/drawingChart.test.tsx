@@ -20,14 +20,15 @@ describe('DWLFChart drawing mode (server-rendered markup)', () => {
     expect(markup).toContain('touch-action:none');
     expect(markup).toContain('dwlf-chart-svg--drawing');
     expect(markup).toContain('class="dwlf-drawing-preview"');
-    expect(markup).toMatch(/pointer-events:none/);
+    // The annotation layer's own style (its HLine price label is always pointer-events:none, so match the layer's).
+    expect(markup).toContain('opacity:1;pointer-events:none;transition:none');
   });
 
   it('with no tool: nothing changes (no preview, touch left to the browser, annotations interactive)', () => {
     const markup = renderToStaticMarkup(<DWLFChart spec={spec} annotations={annotations} enablePanZoom />);
     expect(markup).not.toContain('touch-action');
     expect(markup).not.toContain('dwlf-drawing-preview');
-    expect(markup).toMatch(/pointer-events:auto/);
+    expect(markup).toContain('opacity:1;pointer-events:auto;transition:none');
   });
 
   it('ignores activeTool on a log price pane: annotations are linear-price objects', () => {

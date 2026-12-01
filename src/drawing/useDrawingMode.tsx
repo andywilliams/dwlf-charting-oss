@@ -82,12 +82,8 @@ export const useDrawingMode = ({ tool, converter, svgRef, onCommit, onDraftChang
     if (!tool || typeof window === 'undefined') return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || isEditable(event.target)) return;
-      if (controller.capturing || controller.draft) {
-        controller.reset();
-        schedule();
-      } else {
-        callbacks.current.onExit?.();
-      }
+      if (controller.escape() === 'cancelled') schedule();
+      else callbacks.current.onExit?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -101,8 +97,9 @@ export const useDrawingMode = ({ tool, converter, svgRef, onCommit, onDraftChang
   });
 
   const onPointerDown = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
-    if (!tool || !svgRef.current) return;
+    if (!svgRef.current) return;
     rectRef.current = svgRef.current.getBoundingClientRect();
+    // Called with no tool too, so a press that is not a drawing clears the click ownership.
     if (!controller.pointerDown(toEvent(e, rectRef.current))) return;
     // No mouse events follow (so pan never starts) and the stroke keeps coming outside the chart.
     e.preventDefault();
@@ -146,6 +143,8 @@ export const useDrawingMode = ({ tool, converter, svgRef, onCommit, onDraftChang
   return {
     armed: tool !== null,
     isCapturing: () => controller.capturing,
+    /** True (once) for the click that ends a drawing gesture: the chart drops it. */
+    consumeClick: () => controller.consumeClick(),
     handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel },
     preview,
   };
