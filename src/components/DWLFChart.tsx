@@ -40,7 +40,11 @@ import {
   collectSpecTimes,
   findClosestTime,
   resolveFractionalIndex,
+  timeAtFractionalIndex,
 } from '../charting/scales';
+import { ALL_DRAWING_TOOLS, type DrawingTool } from '../drawing/registry';
+import type { DrawingConverter, DrawingDraft } from '../drawing/DrawingController';
+import { useDrawingMode } from '../drawing/useDrawingMode';
 
 const DEFAULT_HEIGHT = 400;
 const PANE_SPACING = 16;
@@ -1282,6 +1286,35 @@ export interface DWLFChartProps {
    * a small value means the reader is near the oldest loaded bar; `barCount` is the bars loaded.
    */
   onViewportChange?: (viewport: ChartViewport) => void;
+  /**
+   * The armed drawing tool (an id from `drawingTools`), or null/undefined for none. Controlled: the
+   * chart asks for a change through `onToolChange` and the host decides. While a tool is armed the
+   * chart owns the pointer on the price pane: a press or drag draws instead of panning (wheel zoom
+   * still works), existing annotations let clicks through, `touch-action` is off so a finger draws,
+   * and `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire. A tool stays armed
+   * after each placement; a host that wants one-shot tools sets it to null in `onAnnotationCreate`.
+   */
+  activeTool?: string | null;
+  /** The tools `activeTool` names (default: `DRAWING_TOOLS` and `EXTRA_DRAWING_TOOLS`). An id not in it places one point. */
+  drawingTools?: readonly DrawingTool[];
+  /** The chart asks to change the tool: null on Escape with nothing in progress. */
+  onToolChange?: (tool: string | null) => void;
+  /**
+   * A placement finished: the tool and its points in data coordinates (time in epoch ms, between
+   * candles unless `snapToCandles`). Fires once per placement; turn it into an annotation with
+   * `annotationFromDraft` or the host's own factory, and add it to `annotations`.
+   */
+  onAnnotationCreate?: (draft: DrawingDraft) => void;
+  /**
+   * The placement in progress for a 1–3 point tool (placed points plus the pointer), at most once a
+   * frame, then null when it ends: for a host that draws a tool-specific preview. Never fires
+   * during a freehand stroke, so the host does not re-render while one is drawn.
+   */
+  onDraftChange?: (draft: DrawingDraft | null) => void;
+  /** Snap drawn points to the nearest candle's time (default false: points sit where the pointer is). */
+  snapToCandles?: boolean;
+  /** Colour and width of the drawing preview (default #3b82f6, 2px: `createBrushAnnotation`'s defaults). */
+  drawingStyle?: { color?: string; lineWidth?: number };
 }
 
 /** The reader's pan/zoom window, as `onViewportChange` reports it. Indices count real bars, then blank slots. */
@@ -1353,6 +1386,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     onVisibleRangeSettled,
     visibleRangeInterpolation = 'linear',
     onViewportChange,
+    activeTool = null,
+    drawingTools = ALL_DRAWING_TOOLS,
+    onToolChange,
+    onAnnotationCreate,
+    onDraftChange,
+    snapToCandles = false,
+    drawingStyle,
   },
   ref,
 ) {
@@ -1796,6 +1836,57 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const hover = sharedCrosshair ? hoverState : null;
 
+  // Drawing (DWLF-997/998): pixel ↔ data on the price pane, with time between candles unless snapping.
+  const drawingConverter = useMemo<DrawingConverter>(() => {
+    const paneRect = paneRectMap.get('price');
+    const scale = paneScales.price;
+    const indexToRaw = compressedTimeData?.indexToRaw;
+    return {
+      toData: (x, y) => {
+        if (!paneRect || !scale) return null;
+        const price = scale.invert(y - paneRect.y);
+        const inverted = xScale.invert(x);
+        const value = inverted instanceof Date ? inverted.valueOf() : Number(inverted);
+        if (!Number.isFinite(price) || !Number.isFinite(value)) return null;
+        let time: number | undefined;
+        if (indexToRaw) {
+          time = snapToCandles
+            ? indexToRaw[Math.max(0, Math.min(indexToRaw.length - 1, Math.round(value)))]
+            : timeAtFractionalIndex(indexToRaw, value);
+        } else {
+          time = snapToCandles ? findClosestTime(times, value) : value;
+        }
+        return time !== undefined && Number.isFinite(time) ? { time: Math.round(time), price } : null;
+      },
+      toPixel: ({ time, price }) => {
+        if (!paneRect || !scale) return null;
+        const xValue = indexToRaw ? resolveFractionalIndex(indexToRaw, time) : time;
+        if (xValue === undefined) return null;
+        const x = xScale(xValue);
+        const y = paneRect.y + scale.scale(price);
+        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+      },
+    };
+  }, [paneRectMap, paneScales, compressedTimeData, xScale, times, snapToCandles]);
+
+  const armedTool = useMemo<DrawingTool | null>(() => {
+    if (!activeTool) return null;
+    return drawingTools.find((tool) => tool.id === activeTool)
+      ?? { id: activeTool, label: activeTool, group: 'custom', icon: '', points: 1 };
+  }, [activeTool, drawingTools]);
+
+  const drawing = useDrawingMode({
+    tool: armedTool,
+    converter: drawingConverter,
+    svgRef,
+    onCommit: onAnnotationCreate,
+    onDraftChange,
+    onExit: onToolChange ? () => onToolChange(null) : undefined,
+    color: drawingStyle?.color ?? '#3b82f6',
+    lineWidth: drawingStyle?.lineWidth ?? 2,
+  });
+  const drawingArmed = drawing.armed;
+
   const handlePointerMove = useCallback(
     (event: React.MouseEvent<SVGElement>) => {
       if (!sharedCrosshair || !svgRef.current) return;
@@ -1912,7 +2003,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const handleSeriesClick = useCallback(
     (event: React.MouseEvent<SVGSVGElement, MouseEvent>) => {
-      if (!sharedCrosshair || !svgRef.current) return;
+      // An armed tool owns the click: it is a point of the drawing, not a canvas or series click.
+      if (drawingArmed || !sharedCrosshair || !svgRef.current) return;
 
       let time: number;
       let perPane: HoverState['perPane'];
@@ -2106,6 +2198,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       crosshairSnapMode,
       getRawTimeFromValue,
       onChartCanvasClick,
+      drawingArmed,
     ],
   );
 
@@ -2241,11 +2334,12 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   }, [panEnabled, panEnd]);
 
   const handleMouseDownForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
-    if (!panEnabled || !panMouseHandlers.onMouseDown) {
+    // An armed tool never pans: a drag draws (pointerdown already suppresses these mouse events; this is the backstop).
+    if (!panEnabled || drawingArmed || !panMouseHandlers.onMouseDown) {
       return;
     }
     panMouseHandlers.onMouseDown(event);
-  }, [panEnabled, panMouseHandlers]);
+  }, [panEnabled, drawingArmed, panMouseHandlers]);
 
   const handleMouseMoveForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
     if (!panEnabled || !panMouseHandlers.onMouseMove) {
@@ -2262,7 +2356,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     // Fire onCanvasMouseUp with the same payload shape as onChartCanvasClick,
     // for consumers (e.g., annotation placement) that need a reliable commit
     // signal even when the browser suppresses the synthesized click event.
-    if (!onCanvasMouseUp || !svgRef.current) return;
+    // Not while a tool is armed: the drawing mode owns the gesture.
+    if (drawingArmed || !onCanvasMouseUp || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const clampedX = Math.max(0, Math.min(x, Math.max(0, width)));
@@ -2293,7 +2388,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         break;
       }
     }
-  }, [panEnabled, panMouseHandlers, onCanvasMouseUp, svgRef, width, xScale, times, getRawTimeFromValue, paneRectMap, paneScales]);
+  }, [panEnabled, drawingArmed, panMouseHandlers, onCanvasMouseUp, svgRef, width, xScale, times, getRawTimeFromValue, paneRectMap, paneScales]);
 
   const handleMouseLeaveForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
     if (!panEnabled || !panMouseHandlers.onMouseLeave) {
@@ -2400,15 +2495,22 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         ref={svgRef}
         width={width}
         height={resolvedHeight}
-        className="dwlf-chart-svg"
+        className={drawingArmed ? 'dwlf-chart-svg dwlf-chart-svg--drawing' : 'dwlf-chart-svg'}
+        style={drawingArmed ? { touchAction: 'none', cursor: 'crosshair' } : undefined}
         onClick={handleSeriesClick}
         onMouseDown={handleMouseDownForPan}
         onMouseMove={(event) => {
-          if (panEnabled) {
+          // The crosshair holds still during a stroke or drag: no chart re-render per sample.
+          if (drawing.isCapturing()) return;
+          if (panEnabled && !drawingArmed) {
             handleMouseMoveForPan(event);
           }
           handlePointerMove(event);
         }}
+        onPointerDown={drawing.handlers.onPointerDown}
+        onPointerMove={drawing.handlers.onPointerMove}
+        onPointerUp={drawing.handlers.onPointerUp}
+        onPointerCancel={drawing.handlers.onPointerCancel}
         onMouseUp={handleMouseUpForPan}
         onMouseLeave={(event) => {
           if (panEnabled) {
@@ -2525,7 +2627,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                   compressedTimes={compressedTimeData?.indexToRaw}
                   currentTimeframe={timeframe}
                   animationPhase={animationState?.phase}
-                  interactive={interactiveAnnotations}
+                  interactive={interactiveAnnotations && !drawingArmed}
                 />
               )}
               {hoverInfo && hoverInfo.lineVisible !== false && Number.isFinite(hoverInfo.y ?? NaN) && (
@@ -2569,6 +2671,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
             </g>
           );
         })}
+        {drawing.preview}
         {hover && (
           <g className="dwlf-crosshair">
             <line

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { BrushAnnotation, PaneComputedScale, XScale } from '../../charting/types';
-import { findClosestTime } from '../../charting/scales';
+import { resolveFractionalIndex } from '../../charting/scales';
+import { smoothPath, type PixelPoint } from '../../drawing/geometry';
 import useAnnotationDrag from './useAnnotationDrag';
 import { HIT_AREA_WIDTH, DRAG_HANDLE_SIZE } from './annotationConstants';
 
@@ -22,7 +23,9 @@ export interface BrushAnnotationViewProps {
 }
 
 /**
- * Resolve a time value to an x-pixel coordinate, handling compressGaps mode.
+ * Resolve a time value to an x-pixel coordinate, handling compressGaps mode. A time between two
+ * bars lands between them (a fractional index), not on the nearest bar: strokes are drawn where
+ * they were made, not as staircases (DWLF-998).
  */
 const resolveX = (
   time: number,
@@ -33,10 +36,7 @@ const resolveX = (
   if (timeToIndex) {
     let idx = timeToIndex(time);
     if (idx === undefined && compressedTimes && compressedTimes.length > 0) {
-      const closest = findClosestTime(compressedTimes, time);
-      if (Number.isFinite(closest)) {
-        idx = timeToIndex(closest);
-      }
+      idx = resolveFractionalIndex(compressedTimes, time);
     }
     if (idx === undefined) return undefined;
     const x = xScale(idx);
@@ -79,19 +79,19 @@ const BrushAnnotationView: React.FC<BrushAnnotationViewProps> = ({
     onDoubleClick?.(annotation.id);
   }, [annotation.id, onDoubleClick]);
 
-  // Build SVG path string from points
+  // Build SVG path string from points: a Catmull–Rom curve through them (DWLF-998)
   const pathData = useMemo(() => {
     const { points } = annotation;
     if (!points || points.length < 2) return '';
 
-    const segments: string[] = [];
+    const pixels: PixelPoint[] = [];
     for (let i = 0; i < points.length; i++) {
       const px = resolveX(points[i].t, xScale, timeToIndex, compressedTimes);
       const py = yScale.scale(points[i].v);
       if (px === undefined || !Number.isFinite(py)) continue;
-      segments.push(segments.length === 0 ? `M${px},${py}` : `L${px},${py}`);
+      pixels.push({ x: px, y: py });
     }
-    return segments.join(' ');
+    return pixels.length >= 2 ? smoothPath(pixels) : '';
   }, [annotation, xScale, yScale, timeToIndex, compressedTimes]);
 
   // Compute bounding box for hit testing

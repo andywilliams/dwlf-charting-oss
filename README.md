@@ -233,6 +233,13 @@ not evaluate saved trendline or channel prices against a log view.
 | `className` | `string` | — | CSS class on container |
 | `style` | `CSSProperties` | — | Inline styles on container |
 | `animationState` | `ChartAnimationState` | — | Control entry animations |
+| `activeTool` | `string \| null` | — | The armed drawing tool (see [Drawing tools](#drawing-tools)) |
+| `drawingTools` | `DrawingTool[]` | defaults + extras | The tools `activeTool` names |
+| `onToolChange` | `(tool \| null) => void` | — | The chart asks to change the tool (null on Escape) |
+| `onAnnotationCreate` | `(draft) => void` | — | A placement finished: `{ tool, points: [{ time, price }] }` |
+| `onDraftChange` | `(draft \| null) => void` | — | The placement in progress (not during a freehand stroke) |
+| `snapToCandles` | `boolean` | `false` | Snap drawn points to the nearest candle's time |
+| `drawingStyle` | `{ color?, lineWidth? }` | `#3b82f6`, 2 | Colour and width of the drawing preview |
 
 ## Crosshair Modes
 
@@ -313,6 +320,33 @@ const annotations = [
 ```
 
 **Available annotations:** Horizontal Line, Vertical Line, Text, Trend Line, Ray, Cross Line, Rectangle, Channel, Fibonacci Retracement, Fibonacci Extension, Measure, Pitchfork, Arrow, Time Range, Alert Line, Brush, Emoji, Order Block, Fair Value Gap, BOS Line.
+
+## Drawing tools
+
+The chart has a drawing mode: arm a tool and the chart owns the pointer on the price pane. A press-drag-release draws instead of panning (wheel zoom still works), mouse, trackpad, pen and finger alike. Existing annotations let clicks through while a tool is armed, and `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire; with no tool armed nothing changes.
+
+```tsx
+import { DWLFChart, DRAWING_TOOLS, annotationFromDraft } from '@dwlf/charting';
+
+const [tool, setTool] = useState<string | null>(null);
+
+<DWLFChart
+  spec={spec}
+  enablePanZoom
+  annotations={annotations}
+  activeTool={tool}
+  onToolChange={setTool}
+  onAnnotationCreate={(draft) => {
+    const annotation = annotationFromDraft(draft, { symbol: 'BTC/USD', timeframe: 'daily' });
+    if (annotation) setAnnotations((list) => [...list, annotation]);
+  }}
+/>
+```
+
+- **Placing:** a 1-point tool takes a click; a 2- or 3-point tool takes a click per point, or press-drag-release for the first two. A tool stays armed after each placement (set `activeTool` to null in `onAnnotationCreate` for one-shot tools). Escape drops a placement in progress; Escape with nothing in progress calls `onToolChange(null)`.
+- **Freehand (`brush`):** press, draw, release. Points are stored as time/price between candles (`snapToCandles` to snap), thinned to 2px while drawing, simplified to at most 300 points on release and drawn as a smooth curve. The preview is drawn outside React, so neither the chart nor the host re-renders during a stroke.
+- **Registry:** `DRAWING_TOOLS` lists the tools (id, label, group, icon path, point count, default shortcut) in menu order, `EXTRA_DRAWING_TOOLS` the ones a host opts into (positions, alert line, fib extension). `resolveDrawingTools({ add, hide, override })` makes a host's list and `groupDrawingTools(tools)` groups it for a menu. An `activeTool` id the registry does not know places one point.
+- **Drafts:** `onAnnotationCreate` gets `{ tool, points: [{ time, price }] }`; `annotationFromDraft` turns the library's tools into annotations, or build your own from the points. `onDraftChange` reports a placement in progress for tool-specific previews.
 
 ## Hooks
 
