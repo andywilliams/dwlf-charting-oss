@@ -8,7 +8,10 @@ import {
   type DrawingTool,
 } from '../registry';
 
-// portfolio-frontend AnnotationToolbar.js `toolGroups` at bdd40ec: 9 groups, 19 tools, in menu order.
+// DWLF-996's acceptance: retail renders today's menu from the registry with no visual change. This is that menu,
+// portfolio-frontend AnnotationToolbar.js `toolGroups` at bdd40ec (9 groups, 19 tools, in order). The library's
+// defaults started from it; from here retail changes its menu with `resolveDrawingTools` overrides, not library
+// releases, and this test only pins that the starting point reproduced it.
 const RETAIL_MENU: Array<[string, string, Array<[string, string]>]> = [
   ['lines', 'Lines', [['hline', 'Horizontal Line'], ['vline', 'Vertical Line'], ['crossline', 'Cross Line'], ['trendline', 'Trend Line'], ['ray', 'Ray']]],
   ['zones', 'Zones', [['rectangle', 'Price Range'], ['timerange', 'Time Range'], ['channel', 'Parallel Channel']]],

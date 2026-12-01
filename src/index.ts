@@ -47,8 +47,25 @@ export type {
 
 export { FIB_LEVELS_DEFAULT, FIB_EXTENSIONS_DEFAULT } from './charting/types';
 
-// Drawing tools (DWLF-996/997/998): the tool registry, the drawing state machine and stroke geometry
-export * from './drawing';
+// Drawing tools (DWLF-996/997/998): the tool registry and drafts. The state machine and geometry stay internal.
+export {
+  DRAWING_TOOLS,
+  EXTRA_DRAWING_TOOLS,
+  ALL_DRAWING_TOOLS,
+  DRAWING_TOOL_GROUPS,
+  resolveDrawingTools,
+  groupDrawingTools,
+  annotationFromDraft,
+} from './drawing';
+export type {
+  DrawingTool,
+  DrawingToolGroup,
+  DrawingPointCount,
+  ResolveDrawingToolsOptions,
+  DataPoint,
+  DrawingDraft,
+  AnnotationFromDraftContext,
+} from './drawing';
 
 // Hook exports
 export { default as useCandlestickChart } from './hooks/useCandlestickChart.js';

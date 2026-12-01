@@ -30,6 +30,13 @@ describe('DWLFChart drawing mode (server-rendered markup)', () => {
     expect(markup).toMatch(/pointer-events:auto/);
   });
 
+  it('ignores activeTool on a log price pane: annotations are linear-price objects', () => {
+    const logSpec: ChartSpec = { panes: [{ ...spec.panes[0], yScale: { mode: 'auto', type: 'log' } }] };
+    const markup = renderToStaticMarkup(<DWLFChart spec={logSpec} activeTool="fibRetracement" />);
+    expect(markup).not.toContain('dwlf-drawing-preview');
+    expect(markup).not.toContain('touch-action');
+  });
+
   it('takes the preview colour from drawingStyle', () => {
     const markup = renderToStaticMarkup(<DWLFChart spec={spec} activeTool="trendline" drawingStyle={{ color: '#ff00aa', lineWidth: 3 }} />);
     expect(markup).toContain('stroke="#ff00aa"');

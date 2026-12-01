@@ -1213,12 +1213,15 @@ export interface DWLFChartProps {
    * When false, the entire annotation layer is pointer-events: none. Set this
    * during a two-point or brush placement so existing annotations don't
    * absorb the second click and clicks always reach the canvas commit handler.
-   * Defaults to true.
+   * Defaults to true. Hosts placing through `activeTool` need not set it: an
+   * armed tool already lets clicks through the layer.
    */
   interactiveAnnotations?: boolean;
   /**
    * Callback when user clicks on chart canvas (for placing annotations).
-   * Receives { time, price, paneId, screenX, screenY }.
+   * Receives { time, price, paneId, screenX, screenY }. Host-driven placement;
+   * `activeTool` + `onAnnotationCreate` is the chart-driven way (press-drag,
+   * touch, no pan), and this does not fire while a tool is armed.
    */
   onChartCanvasClick?: (info: {
     time: number;
@@ -1293,6 +1296,7 @@ export interface DWLFChartProps {
    * still works), existing annotations let clicks through, `touch-action` is off so a finger draws,
    * and `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire. A tool stays armed
    * after each placement; a host that wants one-shot tools sets it to null in `onAnnotationCreate`.
+   * Ignored on a log price pane (annotations are linear-price objects).
    */
   activeTool?: string | null;
   /** The tools `activeTool` names (default: `DRAWING_TOOLS` and `EXTRA_DRAWING_TOOLS`). An id not in it places one point. */
@@ -1869,11 +1873,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     };
   }, [paneRectMap, paneScales, compressedTimeData, xScale, times, snapToCandles]);
 
+  // Annotations are linear-price objects (README, log price scale): no drawing on a log price pane.
+  const priceIsLog = paneScales.price?.type === 'log';
   const armedTool = useMemo<DrawingTool | null>(() => {
-    if (!activeTool) return null;
+    if (!activeTool || priceIsLog) return null;
     return drawingTools.find((tool) => tool.id === activeTool)
       ?? { id: activeTool, label: activeTool, group: 'custom', icon: '', points: 1 };
-  }, [activeTool, drawingTools]);
+  }, [activeTool, drawingTools, priceIsLog]);
 
   const drawing = useDrawingMode({
     tool: armedTool,

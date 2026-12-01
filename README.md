@@ -206,8 +206,9 @@ For long histories (e.g. Bitcoin from 2015), set `yScale.type: 'log'` so that eq
 ⚠️ **Annotations are linear-price objects.** Their anchors follow the axis. Fib levels, channel offsets and
 brush moves are still spaced in linear price, and a trendline's extension is straight in pixels. So on a log
 pane a saved channel or fib won't look the way it would on a linear pane. Until log semantics for annotations
-are decided, hosts should keep drawing tools off on log panes (`interactiveAnnotations={false}`), and should
-not evaluate saved trendline or channel prices against a log view.
+are decided, the chart ignores `activeTool` on a log price pane (no drawing there); hosts placing annotations
+their own way should keep that off too (`interactiveAnnotations={false}`), and should not evaluate saved
+trendline or channel prices against a log view.
 
 ## DWLFChart Props
 
@@ -345,6 +346,8 @@ const [tool, setTool] = useState<string | null>(null);
 
 - **Placing:** a 1-point tool takes a click; a 2- or 3-point tool takes a click per point, or press-drag-release for the first two. A tool stays armed after each placement (set `activeTool` to null in `onAnnotationCreate` for one-shot tools). Escape drops a placement in progress; Escape with nothing in progress calls `onToolChange(null)`.
 - **Freehand (`brush`):** press, draw, release. Points are stored as time/price between candles (`snapToCandles` to snap), thinned to 2px while drawing, simplified to at most 300 points on release and drawn as a smooth curve. The preview is drawn outside React, so neither the chart nor the host re-renders during a stroke.
+- **Stroke storage:** a stroke is still `BrushAnnotation.points` (`{ t, v }`), so saved strokes load unchanged. Its detail is set on release, in screen pixels at the zoom it was drawn at (no point strays more than ~1.25px there): zoom far in afterwards and a stroke drawn zoomed out shows its corners. From this release every brush, old ones included, is drawn as a Catmull–Rom curve through its points, and with `compressGaps` a point between two bars is drawn between them rather than on the nearer bar.
+- **Log panes:** the chart ignores `activeTool` on a log price pane; see the log price scale note.
 - **Registry:** `DRAWING_TOOLS` lists the tools (id, label, group, icon path, point count, default shortcut) in menu order, `EXTRA_DRAWING_TOOLS` the ones a host opts into (positions, alert line, fib extension). `resolveDrawingTools({ add, hide, override })` makes a host's list and `groupDrawingTools(tools)` groups it for a menu. An `activeTool` id the registry does not know places one point.
 - **Drafts:** `onAnnotationCreate` gets `{ tool, points: [{ time, price }] }`; `annotationFromDraft` turns the library's tools into annotations, or build your own from the points. `onDraftChange` reports a placement in progress for tool-specific previews.
 
