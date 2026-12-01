@@ -12,10 +12,15 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
-    "./styles": "./dist/charting.css"
+    "./styles": {
+      "types": "./styles.d.ts",
+      "default": "./dist/charting.css"
+    }
   },
   "files": [
     "dist",
+    "styles.d.ts",
+    "llms.txt",
     "README.md",
     "LICENSE"
   ],

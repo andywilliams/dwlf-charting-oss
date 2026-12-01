@@ -41,6 +41,10 @@ function MyChart() {
 }
 ```
 
+`@dwlf/charting/styles` is the stylesheet. It ships its own type declarations, so a TypeScript app with `noUncheckedSideEffectImports` (on in the Vite templates) builds without a hand-written `declare module`.
+
+The chart takes its size from its container (400 px high when the container sets no height). It measures the container before the first paint, and a `ResizeObserver` follows it after that, so it also draws in a headless browser (screenshots, tests).
+
 ## Dark Mode
 
 Dark mode is supported via the `darkMode` prop (defaults to `true`):
@@ -106,7 +110,7 @@ Each pane contains an array of series. Every series needs a `key` (unique identi
 | `ohlc` | Candlestick chart | `{ t, o, h, l, c }[]` |
 | `line` | Line chart | `{ t, v }[]` |
 | `hist` | Histogram bars | `{ t, v }[]` |
-| `area` | Filled area | `{ t, v }[]`; with `style.fullHeight: true` it fills the pane's whole height over its times (a time band) and never widens the price axis; each point still needs a finite placeholder `v` (e.g. 0), and a non-finite one breaks the fill between spans |
+| `area` | Filled area | `{ t, v }[]`; with `style.baseline` it fills around that value instead of down to the pane's floor (see [Baseline fill](#baseline-fill)); with `style.fullHeight: true` it fills the pane's whole height over its times (a time band) and never widens the price axis; each point still needs a finite placeholder `v` (e.g. 0), and a non-finite one breaks the fill between spans |
 | `marker` | Point markers | `{ t, v, label?, shape?, color?, size? }[]` |
 | `position` | Trade boxes, or full-height time bands | `{ start, end?, entry, stop, target, riskColor?, rewardColor?, messages? }[]`; with `fullHeight: true` (per box, or for the whole series in `style.fullHeight`) the box spans the pane's whole height in `rewardColor`, needs no prices and never widens the price axis |
 
@@ -133,8 +137,26 @@ interface SeriesStyle {
   opacity?: number;      // Opacity (0-1)
   markerShape?: 'arrow-up' | 'arrow-down' | 'circle';
   markerSize?: number;
+  baseline?: number;     // Area only: fill around this value (see Baseline fill)
+  belowColor?: string;   // Area with baseline: fill colour below it (default: color)
 }
 ```
+
+### Baseline fill
+
+An `area` with `style.baseline` fills between its points and that value, not down to the pane's floor: for example 0 for a value that changes sign, or 1 for a ratio. The part above is in `color` and the part below in `belowColor`:
+
+```tsx
+{ key: 'fill', type: 'area', data: points, style: { baseline: 0, color: '#3b82f6', belowColor: '#f59e0b' } },
+{ key: 'edge', type: 'line', data: points, color: '#e5e7eb' }, // an area draws no line of its own
+```
+
+- Where the points cross the baseline, both fills end at the interpolated crossing, so they meet with no gap or overlap.
+- The baseline joins the pane's auto-scaled domain, so the reference value is always on screen.
+- `belowColor` unset: the part below is in `color` too.
+- On a log pane a baseline <= 0 has no place, so it is ignored and the area fills to the floor as without it.
+- `fullHeight` wins: a full-height area ignores `baseline`.
+- The hover value is the point's value, unchanged.
 
 ## Multi-Pane Layout
 
@@ -341,6 +363,8 @@ For a complete step-by-step guide to building a market intelligence dashboard wi
 ## Used By
 
 This is the same charting engine that powers [DWLF](https://dwlf.co.uk) — a market intelligence platform for AI agents and traders.
+
+It also draws the charts on [Block](https://block.dwlf.co.uk), daily Bitcoin on-chain readings from our own node. To chart Block's data yourself, start at [Build your own view](https://block.dwlf.co.uk/docs/build/). The package ships an `llms.txt` for coding agents.
 
 ## License
 

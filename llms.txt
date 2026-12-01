@@ -1,0 +1,35 @@
+# @dwlf/charting
+
+> React charting library for financial time series, drawn in SVG with D3: candlesticks, lines, areas (also filled around a baseline), histograms, markers, annotations, several panes and a log price scale. MIT licence. Peers: `react` and `react-dom`.
+
+It is the renderer behind the charts on Block (https://block.dwlf.co.uk): daily Bitcoin on-chain readings and point-in-time events, computed from our own Bitcoin node.
+
+## Charting Block's data
+
+Start at https://block.dwlf.co.uk/docs/build/ ("Build your own view"). It gives the set-up, the API routes that need no key, how to map their answers to this library's spec, tested examples, and the rule for using the data. Block's own agent file is https://block.dwlf.co.uk/llms.txt. Read the routes, history spans and use rule there rather than from this file, which ships inside a package version and goes out of date.
+
+## Set up
+
+- `npm install @dwlf/charting` (with `react` and `react-dom`).
+- `import { DWLFChart } from '@dwlf/charting';` and `import '@dwlf/charting/styles';` (the stylesheet; it carries its own types, so a fresh Vite + TypeScript app builds with no extra declaration file).
+- The chart takes its size from its container (400 px high when the container sets no height). It measures the container before the first paint, so it also draws in headless browsers (screenshots, tests).
+
+## The spec
+
+- `<DWLFChart spec={spec} />`, where `spec = { panes: PaneSpec[] }`.
+- A pane: `{ id, heightRatio, yScale: { mode: 'auto' | 'fixed', min?, max?, type?: 'linear' | 'log' }, series: SeriesSpec[], guides?: [{ y, dashed?, label?, color? }] }`. Panes stack in order, sized by `heightRatio`.
+- A series: `{ key, type, data, color?, style? }`. Times `t` are epoch milliseconds (a date `"YYYY-MM-DD"` becomes `Date.parse(date + "T00:00:00Z")`).
+  - `line`, `area`, `hist`: `{ t, v }[]`.
+  - `ohlc`: `{ t, o, h, l, c }[]`.
+  - `marker`: `{ t, v, label?, shape?, color?, size? }[]`.
+  - `position`: priced boxes, or full-height time bands with `fullHeight: true` (fields in the README).
+- `style`: `color`, `lineWidth`, `dashed`, `opacity`; `downColor` (ohlc); `fullHeight` (area or position: a band over the pane's whole height).
+- Baseline fill: an `area` with `style.baseline` (e.g. 0 for a value that changes sign, 1 for a ratio) fills between its points and that value, in `color` above and `style.belowColor` below, split exactly where the line crosses. The baseline joins the pane's auto-scaled domain, so it is always on screen. Draw a `line` series over the same points for the edge. On a log pane a baseline <= 0 is ignored, and `fullHeight` wins over it.
+- Log scale: `yScale.type: 'log'` for long price histories; it needs positive values.
+- Useful props: `darkMode` (default `true`), `palette`, `timeframe` (`'daily'`, `'weekly'`, `'4h'`, `'1h'`), `visibleRange` (`{ startTime, endTime }`), `enablePanZoom`, `showPaneTooltips`, `annotations` (lines, text, arrows, fibs, zones and more, from the `create*Annotation` helpers).
+
+## More
+
+- README, every prop and annotation: https://github.com/andywilliams/dwlf-charting-oss#readme
+- Types: `dist/index.d.ts` in this package.
+- Issues: https://github.com/andywilliams/dwlf-charting-oss/issues
