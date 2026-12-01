@@ -206,8 +206,9 @@ For long histories (e.g. Bitcoin from 2015), set `yScale.type: 'log'` so that eq
 ⚠️ **Annotations are linear-price objects.** Their anchors follow the axis. Fib levels, channel offsets and
 brush moves are still spaced in linear price, and a trendline's extension is straight in pixels. So on a log
 pane a saved channel or fib won't look the way it would on a linear pane. Until log semantics for annotations
-are decided, hosts should keep drawing tools off on log panes (`interactiveAnnotations={false}`), and should
-not evaluate saved trendline or channel prices against a log view.
+are decided, the chart ignores `activeTool` on a log price pane (no drawing there); hosts placing annotations
+their own way should keep that off too (`interactiveAnnotations={false}`), and should not evaluate saved
+trendline or channel prices against a log view.
 
 ## DWLFChart Props
 
@@ -233,6 +234,13 @@ not evaluate saved trendline or channel prices against a log view.
 | `className` | `string` | — | CSS class on container |
 | `style` | `CSSProperties` | — | Inline styles on container |
 | `animationState` | `ChartAnimationState` | — | Control entry animations |
+| `activeTool` | `string \| null` | — | The armed drawing tool (see [Drawing tools](#drawing-tools)) |
+| `drawingTools` | `DrawingTool[]` | defaults + extras | The tools `activeTool` names |
+| `onToolChange` | `(tool \| null) => void` | — | The chart asks to change the tool (null on Escape) |
+| `onAnnotationCreate` | `(draft) => void` | — | A placement finished: `{ tool, points: [{ time, price }] }` |
+| `onDraftChange` | `(draft \| null) => void` | — | The placement in progress (not during a freehand stroke) |
+| `snapToCandles` | `boolean` | point tools snap, freehand doesn't | Snap drawn points to the nearest candle's time |
+| `drawingStyle` | `{ color?, lineWidth? }` | `#3b82f6`, 2 | Colour and width of the drawing preview |
 
 ## Crosshair Modes
 
@@ -313,6 +321,36 @@ const annotations = [
 ```
 
 **Available annotations:** Horizontal Line, Vertical Line, Text, Trend Line, Ray, Cross Line, Rectangle, Channel, Fibonacci Retracement, Fibonacci Extension, Measure, Pitchfork, Arrow, Time Range, Alert Line, Brush, Emoji, Order Block, Fair Value Gap, BOS Line.
+
+## Drawing tools
+
+The chart has a drawing mode: arm a tool and a press-drag-release on the price pane draws instead of panning (wheel zoom still works), mouse, trackpad, pen and finger alike. While a tool is armed no drag pans, on any pane; a drawing starts only on the price pane and, once started, follows the pointer held to that pane's height. Existing annotations let clicks through, and `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire, nor does the click that ends a drawing even when the host disarms the tool on commit. With no tool armed nothing changes.
+
+```tsx
+import { DWLFChart, DRAWING_TOOLS, annotationFromDraft } from '@dwlf/charting';
+
+const [tool, setTool] = useState<string | null>(null);
+
+<DWLFChart
+  spec={spec}
+  enablePanZoom
+  annotations={annotations}
+  activeTool={tool}
+  onToolChange={setTool}
+  onAnnotationCreate={(draft) => {
+    const annotation = annotationFromDraft(draft, { symbol: 'BTC/USD', timeframe: 'daily' });
+    if (annotation) setAnnotations((list) => [...list, annotation]);
+  }}
+/>
+```
+
+- **Placing:** a 1-point tool takes a click; a 2- or 3-point tool takes a click per point, or press-drag-release for the first two. A tool stays armed after each placement (set `activeTool` to null in `onAnnotationCreate` for one-shot tools). Escape drops a placement in progress; Escape with nothing in progress calls `onToolChange(null)`.
+- **Snapping:** point tools land on the nearest candle's time (their time labels read as a bar's); a freehand stroke stays where it was drawn. `snapToCandles` forces either way.
+- **Freehand (`brush`):** press, draw, release. Points are stored as time/price between candles, thinned to 2px while drawing, simplified to at most 300 points on release and drawn as a smooth curve. The preview is drawn outside React, so neither the chart nor the host re-renders during a stroke.
+- **Stroke storage:** a stroke is still `BrushAnnotation.points` (`{ t, v }`), so saved strokes load unchanged. Its detail is set on release, in screen pixels at the zoom it was drawn at (no point strays more than ~1.25px there): zoom far in afterwards and a stroke drawn zoomed out shows its corners. From this release every brush, old ones included, is drawn as a Catmull–Rom curve through its points, and with `compressGaps` a point between two bars is drawn between them rather than on the nearer bar.
+- **Where:** drawing happens on the pane with id `price` (where annotations draw). The chart ignores `activeTool` when it has no such pane, or when that pane is on a log scale (see the log price scale note).
+- **Registry:** `DRAWING_TOOLS` lists the tools (id, label, group, icon path, point count, default shortcut) in menu order, `EXTRA_DRAWING_TOOLS` the ones a host opts into (positions, alert line, fib extension). `resolveDrawingTools({ add, hide, override })` makes a host's list and `groupDrawingTools(tools)` groups it for a menu. An `activeTool` id the registry does not know places one point.
+- **Drafts:** `onAnnotationCreate` gets `{ tool, points: [{ time, price }] }`; `annotationFromDraft` turns the library's tools into annotations, or build your own from the points. `onDraftChange` reports a placement in progress for tool-specific previews.
 
 ## Hooks
 

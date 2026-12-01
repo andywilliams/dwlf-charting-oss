@@ -365,4 +365,20 @@ export const resolveFractionalIndex = (
   return dt ? hi + (value - times[hi]) / dt : hi;
 };
 
+/**
+ * The inverse of `resolveFractionalIndex`: the time at a fractional index of `times`, interpolated
+ * between the bars either side, and extrapolated past either end with the spacing of the end bars.
+ * With `compressGaps` the x-axis is an index axis, so a pointer between two bars lands on a time
+ * between them (a weekend gap splits by index, not by clock time).
+ */
+export const timeAtFractionalIndex = (times: number[], index: number): number | undefined => {
+  if (!times || times.length === 0 || !Number.isFinite(index)) return undefined;
+  if (times.length === 1) return index === 0 ? times[0] : undefined;
+  const last = times.length - 1;
+  if (index <= 0) return times[0] + index * (times[1] - times[0]);
+  if (index >= last) return times[last] + (index - last) * (times[last] - times[last - 1]);
+  const lo = Math.floor(index);
+  return times[lo] + (index - lo) * (times[lo + 1] - times[lo]);
+};
+
 export type { LinePoint, OhlcPoint, PaneSpec, SeriesSpec };

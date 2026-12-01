@@ -27,6 +27,7 @@ Start at https://block.dwlf.co.uk/docs/build/ ("Build your own view"). It gives 
 - Baseline fill: an `area` with `style.baseline` (e.g. 0 for a value that changes sign, 1 for a ratio) fills between its points and that value, in `color` above and `style.belowColor` below, split exactly where the line crosses. Where the series takes part in auto-scaling (an `auto` pane without candles, or with `includeOverlaysInAutoScale` on), the baseline joins the domain, so it is on screen; elsewhere the fill is clamped to the pane. Draw a `line` series over the same points for the edge. On a log pane a baseline <= 0 is ignored, and `fullHeight` wins over it.
 - Log scale: `yScale.type: 'log'` for long price histories; it needs positive values.
 - Useful props: `darkMode` (default `true`), `palette`, `timeframe` (`'daily'`, `'weekly'`, `'4h'`, `'1h'`), `visibleRange` (`{ startTime, endTime }`), `enablePanZoom`, `showPaneTooltips`, `annotations` (lines, text, arrows, fibs, zones and more, from the `create*Annotation` helpers).
+- Drawing: `activeTool` arms a tool from `DRAWING_TOOLS` (press-drag-release draws, never pans; touch works); `onAnnotationCreate` gets `{ tool, points: [{ time, price }] }`, and `annotationFromDraft(draft, { symbol, timeframe })` makes the annotation.
 
 ## More
 
