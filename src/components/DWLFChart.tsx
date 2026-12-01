@@ -40,10 +40,10 @@ import {
   collectSpecTimes,
   findClosestTime,
   resolveFractionalIndex,
-  timeAtFractionalIndex,
 } from '../charting/scales';
 import { ALL_DRAWING_TOOLS, type DrawingTool } from '../drawing/registry';
 import type { DrawingConverter, DrawingDraft } from '../drawing/DrawingController';
+import { chartDrawingConverter, drawingSnaps, type ChartConverterInput } from '../drawing/chartConverter';
 import { useDrawingMode } from '../drawing/useDrawingMode';
 
 const DEFAULT_HEIGHT = 400;
@@ -1291,12 +1291,12 @@ export interface DWLFChartProps {
   onViewportChange?: (viewport: ChartViewport) => void;
   /**
    * The armed drawing tool (an id from `drawingTools`), or null/undefined for none. Controlled: the
-   * chart asks for a change through `onToolChange` and the host decides. While a tool is armed the
-   * chart owns the pointer on the price pane: a press or drag draws instead of panning (wheel zoom
-   * still works), existing annotations let clicks through, `touch-action` is off so a finger draws,
-   * and `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire. A tool stays armed
-   * after each placement; a host that wants one-shot tools sets it to null in `onAnnotationCreate`.
-   * Ignored on a log price pane (annotations are linear-price objects).
+   * chart asks for a change through `onToolChange` and the host decides. While a tool is armed a
+   * press or drag on the price pane draws, no drag pans on any pane (wheel zoom still works),
+   * existing annotations let clicks through, `touch-action` is off so a finger draws, and
+   * `onChartCanvasClick` / `onCanvasMouseUp` / series clicks do not fire (nor does the click that
+   * ends a drawing). A tool stays armed after each placement; a host that wants one-shot tools sets
+   * it to null in `onAnnotationCreate`. Ignored on a log price pane, or with no pane id 'price'.
    */
   activeTool?: string | null;
   /** The tools `activeTool` names (default: `DRAWING_TOOLS` and `EXTRA_DRAWING_TOOLS`). An id not in it places one point. */
@@ -1304,8 +1304,8 @@ export interface DWLFChartProps {
   /** The chart asks to change the tool: null on Escape with nothing in progress. */
   onToolChange?: (tool: string | null) => void;
   /**
-   * A placement finished: the tool and its points in data coordinates (time in epoch ms, between
-   * candles unless `snapToCandles`). Fires once per placement; turn it into an annotation with
+   * A placement finished: the tool and its points in data coordinates (time in epoch ms: a candle's
+   * time for point tools, between candles for freehand, unless `snapToCandles` says otherwise). Fires once per placement; turn it into an annotation with
    * `annotationFromDraft` or the host's own factory, and add it to `annotations`.
    */
   onAnnotationCreate?: (draft: DrawingDraft) => void;
@@ -1843,50 +1843,26 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const hover = sharedCrosshair ? hoverState : null;
 
-  // Annotations are linear-price objects (README, log price scale): no drawing on a log price pane.
-  const priceIsLog = paneScales.price?.type === 'log';
+  // Drawing needs a price pane (annotations live there), and none on a log one: annotations are
+  // linear-price objects (README, log price scale). Otherwise a tool stays unarmed, so nothing is blocked.
+  const drawable = Boolean(paneScales.price) && paneScales.price?.type !== 'log';
   const armedTool = useMemo<DrawingTool | null>(() => {
-    if (!activeTool || priceIsLog) return null;
+    if (!activeTool || !drawable) return null;
     return drawingTools.find((tool) => tool.id === activeTool)
       ?? { id: activeTool, label: activeTool, group: 'custom', icon: '', points: 1 };
-  }, [activeTool, drawingTools, priceIsLog]);
+  }, [activeTool, drawingTools, drawable]);
   // Point tools land on a candle's time unless told otherwise (their labels show it); a freehand stroke sits where it was drawn.
-  const snapDrawn = snapToCandles ?? armedTool?.points !== 'freehand';
+  const snapDrawn = drawingSnaps(armedTool, snapToCandles);
 
-  // Drawing (DWLF-997/998): pixel ↔ data on the price pane. A gesture starts only inside the pane;
-  // once started it follows the pointer, held to the pane's height.
-  const drawingConverter = useMemo<DrawingConverter>(() => {
-    const paneRect = paneRectMap.get('price');
-    const scale = paneScales.price;
-    const indexToRaw = compressedTimeData?.indexToRaw;
-    return {
-      canStart: (_x, y) => Boolean(paneRect && scale && y >= paneRect.y && y <= paneRect.y + paneRect.height),
-      toData: (x, y) => {
-        if (!paneRect || !scale) return null;
-        const price = scale.invert(Math.max(0, Math.min(paneRect.height, y - paneRect.y)));
-        const inverted = xScale.invert(x);
-        const value = inverted instanceof Date ? inverted.valueOf() : Number(inverted);
-        if (!Number.isFinite(price) || !Number.isFinite(value)) return null;
-        let time: number | undefined;
-        if (indexToRaw) {
-          time = snapDrawn
-            ? indexToRaw[Math.max(0, Math.min(indexToRaw.length - 1, Math.round(value)))]
-            : timeAtFractionalIndex(indexToRaw, value);
-        } else {
-          time = snapDrawn ? findClosestTime(times, value) : value;
-        }
-        return time !== undefined && Number.isFinite(time) ? { time: Math.round(time), price } : null;
-      },
-      toPixel: ({ time, price }) => {
-        if (!paneRect || !scale) return null;
-        const xValue = indexToRaw ? resolveFractionalIndex(indexToRaw, time) : time;
-        if (xValue === undefined) return null;
-        const x = xScale(xValue);
-        const y = paneRect.y + scale.scale(price);
-        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-      },
-    };
-  }, [paneRectMap, paneScales, compressedTimeData, xScale, times, snapDrawn]);
+  // Drawing (DWLF-997/998): pixel ↔ data on the price pane (chartDrawingConverter).
+  const drawingConverter = useMemo<DrawingConverter>(() => chartDrawingConverter({
+    pane: paneRectMap.get('price'),
+    scale: paneScales.price,
+    xScale: xScale as unknown as ChartConverterInput['xScale'],
+    indexToRaw: compressedTimeData?.indexToRaw,
+    times,
+    snap: snapDrawn,
+  }), [paneRectMap, paneScales, compressedTimeData, xScale, times, snapDrawn]);
 
   const drawing = useDrawingMode({
     tool: armedTool,

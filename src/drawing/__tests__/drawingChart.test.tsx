@@ -38,6 +38,13 @@ describe('DWLFChart drawing mode (server-rendered markup)', () => {
     expect(markup).not.toContain('touch-action');
   });
 
+  it('stays unarmed with no pane id "price" (nothing to draw on, so nothing is blocked)', () => {
+    const other: ChartSpec = { panes: [{ ...spec.panes[0], id: 'main' }] };
+    const markup = renderToStaticMarkup(<DWLFChart spec={other} activeTool="brush" enablePanZoom />);
+    expect(markup).not.toContain('touch-action');
+    expect(markup).not.toContain('dwlf-drawing-preview');
+  });
+
   it('takes the preview colour from drawingStyle', () => {
     const markup = renderToStaticMarkup(<DWLFChart spec={spec} activeTool="trendline" drawingStyle={{ color: '#ff00aa', lineWidth: 3 }} />);
     expect(markup).toContain('stroke="#ff00aa"');
