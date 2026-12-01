@@ -318,20 +318,27 @@ const renderBaselineArea = (
     x: xScale(point.t),
     y: Number.isFinite(point.v) ? scale.scale(point.v) : Number.NaN,
   }));
+  // The baseline is not always inside the pane's domain (a fixed domain, or an overlay that doesn't take part in
+  // auto-scaling beside candles), and panes are not clipped, so the fill is clamped to the pane: a baseline off it
+  // fills to the pane's edge. Clamping a vertex is only a clip if the segment's own crossings of the pane's edges
+  // are vertices too, so each segment gets a point wherever it crosses the baseline, the pane top or the pane
+  // bottom, in order along it.
+  const [d0, d1] = [scale.scale(scale.domain[0]), scale.scale(scale.domain[1])];
+  const top = Math.min(d0, d1);
+  const bottom = Math.max(d0, d1);
+  const clampY = (y: number) => Math.max(top, Math.min(bottom, y));
   const withCrossings: PixelPoint[] = [];
   points.forEach((point, i) => {
     const prev = points[i - 1];
-    if (prev && Number.isFinite(prev.y) && Number.isFinite(point.y) && (prev.y - baseY) * (point.y - baseY) < 0) {
-      const f = (baseY - prev.y) / (point.y - prev.y);
-      withCrossings.push({ x: prev.x + f * (point.x - prev.x), y: baseY });
+    if (prev && Number.isFinite(prev.y) && Number.isFinite(point.y)) {
+      [baseY, top, bottom]
+        .filter(level => (prev.y - level) * (point.y - level) < 0)
+        .map(level => (level - prev.y) / (point.y - prev.y))
+        .sort((a, b) => a - b)
+        .forEach(f => withCrossings.push({ x: prev.x + f * (point.x - prev.x), y: prev.y + f * (point.y - prev.y) }));
     }
     withCrossings.push(point);
   });
-  // The baseline is not always inside the pane's domain (a fixed domain, or an overlay that doesn't take part in
-  // auto-scaling beside candles), and panes are not clipped, so the fill is clamped to the pane: a baseline off it
-  // fills to the pane's edge, as a plain area fills to its floor.
-  const [d0, d1] = [scale.scale(scale.domain[0]), scale.scale(scale.domain[1])];
-  const clampY = (y: number) => Math.max(Math.min(d0, d1), Math.min(Math.max(d0, d1), y));
   // SVG y grows downwards: above the baseline is a smaller y.
   const fill = (side: 'above' | 'below') => {
     const onSide = withCrossings.some(p => (side === 'above' ? p.y < baseY : p.y > baseY));

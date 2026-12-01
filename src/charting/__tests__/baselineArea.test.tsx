@@ -98,6 +98,20 @@ describe('area baseline', () => {
     expect(maxY(beside, ABOVE)).toBeCloseTo(maxY(beside, BELOW), 2);
   });
 
+  it('follows the line to where it leaves the pane, as a clip would, not to the next point', () => {
+    // fixed [0, 100], baseline 50: 90 -> 120 -> 90 leaves the top a third of the way along the first segment and
+    // comes back two thirds of the way along the second.
+    const markup = render([pane([pnl([90, 120, 90], { baseline: 50 })], { mode: 'fixed', min: 0, max: 100 })]);
+    const pts = points(pathFill(markup, ABOVE) as string);
+    const xs = pts.map((p) => p.x);
+    const [x0, x2] = [Math.min(...xs), Math.max(...xs)];
+    const step = (x2 - x0) / 2;
+    const topY = Math.min(...pts.map((p) => p.y));
+    const atTop = pts.filter((p) => Math.abs(p.y - topY) < 0.01).map((p) => p.x);
+    expect(atTop.some((x) => Math.abs(x - (x0 + step / 3)) < 0.01)).toBe(true);
+    expect(atTop.some((x) => Math.abs(x - (x0 + step + (2 * step) / 3)) < 0.01)).toBe(true);
+  });
+
   it('leaves the hover value unchanged', () => {
     const series = pnl([10, -10, 10]);
     const hover = __computeSeriesHoverForTests(series, T0 + DAY);
