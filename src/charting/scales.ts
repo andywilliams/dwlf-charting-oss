@@ -47,7 +47,8 @@ const collectSeriesValues = (series: SeriesSpec): number[] => {
     if (series.type === 'hist') {
       return [...values, 0];
     }
-    // An area's baseline is drawn as the fill's edge, so it is always on screen (a log axis drops one <= 0 below).
+    // An area's baseline is the fill's edge, so wherever the area scales the axis its baseline does too (a log axis
+    // drops one <= 0 below). Where it doesn't, the renderer clamps the fill to the pane.
     const baseline = series.type === 'area' ? series.style?.baseline : undefined;
     if (isFiniteNumber(baseline)) {
       return [...values, baseline];

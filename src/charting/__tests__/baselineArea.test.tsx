@@ -81,6 +81,23 @@ describe('area baseline', () => {
     expect(render([pane([pnl([10, 100, 50], { baseline: 20 })], log)])).toContain('area-baseline');
   });
 
+  it('clamps the fill to the pane where the baseline is not in the domain (fixed, or an overlay beside candles)', () => {
+    // A plain area fills to the pane's floor; a baseline far below the pane must fill to that same edge, not past it.
+    const maxY = (markup: string, fill: string) => Math.max(...points(pathFill(markup, fill) as string).map((p) => p.y));
+    const fixed = { mode: 'fixed', min: 50, max: 150 } as PaneSpec['yScale'];
+    const plainStyle = { color: BELOW };
+    const both = (yScale: PaneSpec['yScale'], extra: SeriesSpec[] = []) => render([pane([
+      ...extra,
+      pnl([100, 120, 110], { baseline: 0 }),
+      { ...pnl([100, 120, 110]), key: 'plain', style: plainStyle },
+    ], yScale)]);
+    const onFixed = both(fixed);
+    expect(maxY(onFixed, ABOVE)).toBeCloseTo(maxY(onFixed, BELOW), 2);
+    const candles = { key: 'c', type: 'ohlc' as const, data: [0, 1, 2].map((i) => ({ t: T0 + i * DAY, o: 100, h: 125, l: 95, c: 110 })) };
+    const beside = both({ mode: 'auto' }, [candles]);
+    expect(maxY(beside, ABOVE)).toBeCloseTo(maxY(beside, BELOW), 2);
+  });
+
   it('leaves the hover value unchanged', () => {
     const series = pnl([10, -10, 10]);
     const hover = __computeSeriesHoverForTests(series, T0 + DAY);

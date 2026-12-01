@@ -152,7 +152,7 @@ An `area` with `style.baseline` fills between its points and that value, not dow
 ```
 
 - Where the points cross the baseline, both fills end at the interpolated crossing, so they meet with no gap or overlap.
-- The baseline joins the pane's auto-scaled domain, so the reference value is always on screen.
+- Where the series takes part in auto-scaling (any `auto` pane without candles, or with them when `includeOverlaysInAutoScale` is on), the baseline joins the domain too, so it is on screen. Elsewhere (a `fixed` domain, an overlay beside candles) the fill is clamped to the pane: a baseline off it fills to the pane's edge.
 - `belowColor` unset: the part below is in `color` too.
 - On a log pane a baseline <= 0 has no place, so it is ignored and the area fills to the floor as without it.
 - `fullHeight` wins: a full-height area ignores `baseline`.

@@ -327,6 +327,11 @@ const renderBaselineArea = (
     }
     withCrossings.push(point);
   });
+  // The baseline is not always inside the pane's domain (a fixed domain, or an overlay that doesn't take part in
+  // auto-scaling beside candles), and panes are not clipped, so the fill is clamped to the pane: a baseline off it
+  // fills to the pane's edge, as a plain area fills to its floor.
+  const [d0, d1] = [scale.scale(scale.domain[0]), scale.scale(scale.domain[1])];
+  const clampY = (y: number) => Math.max(Math.min(d0, d1), Math.min(Math.max(d0, d1), y));
   // SVG y grows downwards: above the baseline is a smaller y.
   const fill = (side: 'above' | 'below') => {
     const onSide = withCrossings.some(p => (side === 'above' ? p.y < baseY : p.y > baseY));
@@ -334,8 +339,8 @@ const renderBaselineArea = (
     return d3.area<PixelPoint>()
       .defined(p => Number.isFinite(p.y) && Number.isFinite(p.x))
       .x(p => p.x)
-      .y0(baseY)
-      .y1(p => (side === 'above' ? Math.min(p.y, baseY) : Math.max(p.y, baseY)))(withCrossings);
+      .y0(clampY(baseY))
+      .y1(p => clampY(side === 'above' ? Math.min(p.y, baseY) : Math.max(p.y, baseY)))(withCrossings);
   };
   const above = fill('above');
   const below = fill('below');

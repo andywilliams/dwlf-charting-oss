@@ -31,6 +31,12 @@ describe('package exports', () => {
     expect(existsSync(resolve(root, styles.types))).toBe(true);
   });
 
+  it('keeps the stylesheet as a side effect, so webpack does not drop `import "@dwlf/charting/styles"`', () => {
+    // `sideEffects: false` lets a bundler drop any file whose exports go unused, and a side-effect import uses none.
+    expect(Array.isArray(pkg.sideEffects)).toBe(true);
+    expect(pkg.sideEffects).toContain('*.css');
+  });
+
   it('ships llms.txt, which leads back to the Block build guide', () => {
     expect(pkg.files).toContain('llms.txt');
     const llms = readFileSync(resolve(root, 'llms.txt'), 'utf8');
