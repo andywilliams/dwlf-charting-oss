@@ -23,30 +23,32 @@ export function measureContentBox(node) {
 
 const sameSize = (a, b) => a.width === b.width && a.height === b.height;
 
+/**
+ * Report `node`'s content box to `onSize` now, then on every change. The first report is synchronous: the
+ * ResizeObserver only reports on a rendering frame, and some environments never give it one in time (a headless
+ * Chrome screenshot under virtual time, a print, a page that starts hidden), so without it the chart would draw at
+ * width 0 until the observer fired. Returns the cleanup. Exported for tests.
+ */
+export function observeContainerSize(node, onSize) {
+  onSize(measureContentBox(node));
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  const observer = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    onSize({ width, height });
+  });
+  observer.observe(node);
+  return () => observer.disconnect();
+}
+
 export default function useContainerSize() {
   const containerRef = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
+  // A layout effect, so the first measure lands before the first paint.
   useIsomorphicLayoutEffect(() => {
     const node = containerRef.current;
     if (!node) return undefined;
-
-    const update = (next) => setSize((prev) => (sameSize(prev, next) ? prev : next));
-
-    // Measure once before the first paint. The ResizeObserver below only reports on a rendering frame, and some
-    // environments never give it one in time: a headless Chrome screenshot (virtual time), a print, a page that
-    // starts hidden. Without this the chart would draw at width 0 until the observer fired.
-    update(measureContentBox(node));
-
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      update({ width, height });
-    });
-
-    observer.observe(node);
-
-    return () => observer.disconnect();
+    return observeContainerSize(node, (next) => setSize((prev) => (sameSize(prev, next) ? prev : next)));
   }, []);
 
   return [containerRef, size];

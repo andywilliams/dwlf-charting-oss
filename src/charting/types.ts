@@ -33,7 +33,8 @@ export interface SeriesStyle {
   /**
    * Area only: fill between the points and this value, not down to the pane's floor: e.g. 0 for a profit-and-loss
    * series, 1 for a ratio. It is in the pane's y units and joins its auto-scaled domain, so the reference value is
-   * always on screen. Where the points cross it the fill splits at the crossing, so the part above (in `color`) and
+   * always on screen: the fill runs to it, so a baseline off the pane would fill past the pane's edge. (A host that
+   * doesn't want the reference on screen wants a plain area, not a baseline.) Where the points cross it the fill splits at the crossing, so the part above (in `color`) and
    * the part below (in `belowColor`) meet with no gap or overlap. Ignored when `fullHeight` is set, and on a log
    * pane when it is <= 0 (that has no place on a log axis; the area then fills to the floor as without it). The
    * hover value is unchanged.

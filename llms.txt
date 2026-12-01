@@ -30,6 +30,6 @@ Start at https://block.dwlf.co.uk/docs/build/ ("Build your own view"). It gives 
 
 ## More
 
-- README, every prop and annotation: https://github.com/andywilliams/dwlf-charting-oss#readme
+- README, every prop and annotation: `README.md` in this package (it matches the installed version); the latest is at https://github.com/andywilliams/dwlf-charting-oss#readme
 - Types: `dist/index.d.ts` in this package.
 - Issues: https://github.com/andywilliams/dwlf-charting-oss/issues

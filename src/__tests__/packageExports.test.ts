@@ -37,4 +37,18 @@ describe('package exports', () => {
     expect(llms.startsWith('# @dwlf/charting\n')).toBe(true);
     expect(llms).toContain('https://block.dwlf.co.uk/docs/build/');
   });
+
+  it('names only style fields that exist, so llms.txt cannot drift from the types unnoticed', () => {
+    const llms = readFileSync(resolve(root, 'llms.txt'), 'utf8');
+    const types = readFileSync(resolve(root, 'src/charting/types.ts'), 'utf8');
+    const block = /export interface SeriesStyle \{([\s\S]*?)\n\}/.exec(types)?.[1] ?? '';
+    const fields = new Set([...block.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]));
+    const styleLine = llms.split('\n').find((l) => l.startsWith('- `style`:')) ?? '';
+    const named = [
+      ...[...llms.matchAll(/style\.(\w+)/g)].map((m) => m[1]),
+      ...[...styleLine.matchAll(/`(\w+)`/g)].map((m) => m[1]).filter((w) => w !== 'style'),
+    ];
+    expect(named.length).toBeGreaterThan(5);
+    expect(named.filter((name) => !fields.has(name))).toEqual([]);
+  });
 });
