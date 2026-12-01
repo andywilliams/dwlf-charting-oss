@@ -298,6 +298,68 @@ const computePointBandwidth = (
   return Math.max(4, Math.min(18, minSpacing * 0.5));
 };
 
+type PixelPoint = { x: number; y: number };
+
+/**
+ * An area filled to a baseline (`style.baseline`): the part above it in `aboveFill`, below it in `belowFill`.
+ * Each crossing gets a point at the baseline, interpolated in pixels along the segment the line draws, so the two
+ * fills meet there with no gap or overlap on any scale.
+ */
+const renderBaselineArea = (
+  data: LinePoint[],
+  baseY: number,
+  scale: PaneComputedScale,
+  xScale: D3XScale,
+  aboveFill: string,
+  belowFill: string,
+  opacity: number,
+) => {
+  const points: PixelPoint[] = data.map(point => ({
+    x: xScale(point.t),
+    y: Number.isFinite(point.v) ? scale.scale(point.v) : Number.NaN,
+  }));
+  // The baseline is not always inside the pane's domain (a fixed domain, or an overlay that doesn't take part in
+  // auto-scaling beside candles), and panes are not clipped, so the fill is clamped to the pane: a baseline off it
+  // fills to the pane's edge. Clamping a vertex is only a clip if the segment's own crossings of the pane's edges
+  // are vertices too, so each segment gets a point wherever it crosses the baseline, the pane top or the pane
+  // bottom, in order along it.
+  const [d0, d1] = [scale.scale(scale.domain[0]), scale.scale(scale.domain[1])];
+  const top = Math.min(d0, d1);
+  const bottom = Math.max(d0, d1);
+  const clampY = (y: number) => Math.max(top, Math.min(bottom, y));
+  const withCrossings: PixelPoint[] = [];
+  points.forEach((point, i) => {
+    const prev = points[i - 1];
+    if (prev && Number.isFinite(prev.y) && Number.isFinite(point.y)) {
+      [baseY, top, bottom]
+        .filter(level => (prev.y - level) * (point.y - level) < 0)
+        .map(level => (level - prev.y) / (point.y - prev.y))
+        .sort((a, b) => a - b)
+        .forEach(f => withCrossings.push({ x: prev.x + f * (point.x - prev.x), y: prev.y + f * (point.y - prev.y) }));
+    }
+    withCrossings.push(point);
+  });
+  // SVG y grows downwards: above the baseline is a smaller y.
+  const fill = (side: 'above' | 'below') => {
+    const onSide = withCrossings.some(p => (side === 'above' ? p.y < baseY : p.y > baseY));
+    if (!onSide) return null;
+    return d3.area<PixelPoint>()
+      .defined(p => Number.isFinite(p.y) && Number.isFinite(p.x))
+      .x(p => p.x)
+      .y0(clampY(baseY))
+      .y1(p => clampY(side === 'above' ? Math.min(p.y, baseY) : Math.max(p.y, baseY)))(withCrossings);
+  };
+  const above = fill('above');
+  const below = fill('below');
+  if (!above && !below) return null;
+  return (
+    <g className="area-baseline">
+      {above && <path d={above} fill={aboveFill} opacity={opacity} stroke="none" />}
+      {below && <path d={below} fill={belowFill} opacity={opacity} stroke="none" />}
+    </g>
+  );
+};
+
 const renderLineLikeSeries = (
   series: SeriesSpec,
   data: LinePoint[],
@@ -345,6 +407,12 @@ const renderLineLikeSeries = (
 
   if (series.type === 'area') {
     const fullHeight = series.style?.fullHeight === true;
+    const baseline = style.baseline;
+    const baselinePlaced = !fullHeight && typeof baseline === 'number' && Number.isFinite(baseline)
+      && !(scale.type === 'log' && baseline <= 0);
+    if (baselinePlaced) {
+      return renderBaselineArea(data, scale.scale(baseline), scale, xScale, stroke, style.belowColor ?? stroke, Math.min(0.4, opacity));
+    }
     const area = d3.area<LinePoint>()
       .defined(point => Number.isFinite(point.v))
       .x(point => xScale(point.t))
