@@ -48,7 +48,13 @@ export type {
 export { FIB_LEVELS_DEFAULT, FIB_EXTENSIONS_DEFAULT } from './charting/types';
 
 // Drawing tools (DWLF-996/997/998): the tool registry and drafts. The state machine and geometry stay internal.
+// DWLF-1001: the tool palette and the floating favourites toolbar, with their favourites and position helpers.
 export {
+  DrawingToolPalette,
+  FloatingDrawingToolbar,
+  toggleFavourite,
+  clampToolbarPosition,
+  DEFAULT_TOOLBAR_POSITION,
   DRAWING_TOOLS,
   EXTRA_DRAWING_TOOLS,
   ALL_DRAWING_TOOLS,
@@ -65,6 +71,9 @@ export type {
   DataPoint,
   DrawingDraft,
   AnnotationFromDraftContext,
+  DrawingToolPaletteProps,
+  FloatingDrawingToolbarProps,
+  ToolbarPosition,
 } from './drawing';
 
 // Hook exports
