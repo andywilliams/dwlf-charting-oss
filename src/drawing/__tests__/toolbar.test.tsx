@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  ToolbarDrag,
+  nudgedPosition,
+  deleteFocusHandoff,
   gripNudge,
   isDocked,
   paletteKeyAction,
@@ -97,6 +100,47 @@ describe('toolbar keyboard, dock and favourites rules', () => {
     expect(paletteKeyAction(items, 't:ray', 'ArrowRight', true)).toEqual({ focus: 's:ray', handled: true });
     expect(paletteKeyAction(items, 's:ray', 'ArrowLeft', true)).toEqual({ focus: 't:ray', handled: true });
     expect(paletteKeyAction(items, 't:ray', 'ArrowRight', false)).toEqual({ handled: true });
+  });
+});
+
+describe('toolbar drag, nudge and delete-focus wiring (DWLF-1001)', () => {
+  const area = { width: 1000, height: 500 };
+  const bar = { width: 200, height: 40 };
+
+  it('a drag follows its own pointer, reports once on release, and nothing when it did not move', () => {
+    const drag = new ToolbarDrag();
+    drag.start(1, 100, 100, { x: 0.5, y: 0 }, area, bar);
+    expect(drag.dragging).toBe(true);
+    expect(drag.move(2, 300, 300)).toBeNull();
+    expect(drag.move(1, 300, 146)).toEqual({ x: 0.75, y: 0.1 });
+    expect(drag.end(2, 0, 0)).toBeNull();
+    expect(drag.end(1, 300, 146)).toEqual({ x: 0.75, y: 0.1 });
+    expect(drag.dragging).toBe(false);
+    expect(drag.end(1, 300, 146)).toBeNull();
+    drag.start(1, 100, 100, { x: 0.5, y: 0 }, area, bar);
+    expect(drag.end(1, 100, 100)).toBeNull();
+  });
+
+  it('a cancelled drag reports nothing', () => {
+    const drag = new ToolbarDrag();
+    drag.start(7, 0, 0, { x: 0, y: 0 }, area, bar);
+    drag.cancel(7);
+    expect(drag.dragging).toBe(false);
+    expect(drag.end(7, 400, 0)).toBeNull();
+  });
+
+  it('a grip nudge gives the position to report, or null at an edge or for another key', () => {
+    expect(nudgedPosition({ x: 0.5, y: 0 }, 'ArrowRight', true, area, bar)).toEqual({ x: 0.55, y: 0 });
+    expect(nudgedPosition({ x: 0.5, y: 0 }, 'ArrowUp', false, area, bar)).toBeNull();
+    expect(nudgedPosition({ x: 0.5, y: 0 }, 'Enter', false, area, bar)).toBeNull();
+  });
+
+  it('hands focus to the chevron only for the press, once Delete is disabled, and when focus fell or is inside', () => {
+    expect(deleteFocusHandoff(true, false, true, false)).toBe(true);
+    expect(deleteFocusHandoff(true, false, false, true)).toBe(true);
+    expect(deleteFocusHandoff(true, true, true, false)).toBe(false);
+    expect(deleteFocusHandoff(false, false, true, false)).toBe(false);
+    expect(deleteFocusHandoff(true, false, false, false)).toBe(false);
   });
 });
 

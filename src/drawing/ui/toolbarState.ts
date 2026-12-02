@@ -128,3 +128,57 @@ export const paletteKeyAction = (items: readonly PaletteItem[], focusedKey: stri
   const next = nextFocusIndex(index, key, items.length, 'vertical');
   return next === null ? { handled: false } : { focus: items[next].key, handled: true };
 };
+
+/**
+ * The toolbar's drag, as a state machine on plain numbers: press on the grip, move, release (report) or cancel
+ * (no report). `shown` is what to draw while dragging; the component draws the host's position otherwise.
+ */
+export class ToolbarDrag {
+  private active: { pointerId: number; x: number; y: number; from: ToolbarPosition; area: Size; bar: Size } | null = null;
+
+  get dragging(): boolean {
+    return this.active !== null;
+  }
+
+  start(pointerId: number, x: number, y: number, from: ToolbarPosition, area: Size, bar: Size): void {
+    this.active = { pointerId, x, y, from: clampToolbarPosition(from), area, bar };
+  }
+
+  /** The position under the pointer, or null when this pointer is not the drag's. */
+  move(pointerId: number, x: number, y: number): ToolbarPosition | null {
+    const d = this.active;
+    if (!d || d.pointerId !== pointerId) return null;
+    return moveToolbarPosition(d.from, x - d.x, y - d.y, d.area, d.bar);
+  }
+
+  /** Release: the position to report, or null (another pointer, or it did not move). The drag is over either way. */
+  end(pointerId: number, x: number, y: number): ToolbarPosition | null {
+    const d = this.active;
+    if (!d || d.pointerId !== pointerId) return null;
+    const final = this.move(pointerId, x, y)!;
+    this.active = null;
+    return final.x === d.from.x && final.y === d.from.y ? null : final;
+  }
+
+  /** The browser took the pointer: the drag ends with nothing to report. */
+  cancel(pointerId: number): void {
+    if (this.active?.pointerId === pointerId) this.active = null;
+  }
+}
+
+/** A grip key's new position (to report), or null for a key that is not a nudge or a nudge that cannot move it. */
+export const nudgedPosition = (from: ToolbarPosition, key: string, shift: boolean, area: Size, bar: Size): ToolbarPosition | null => {
+  const delta = gripNudge(key, shift);
+  if (!delta) return null;
+  const start = clampToolbarPosition(from);
+  const next = moveToolbarPosition(start, delta[0], delta[1], area, bar);
+  return next.x === start.x && next.y === start.y ? null : next;
+};
+
+/**
+ * After Delete: whether focus goes to the chevron. Only for the render that answers the press (the flag is cleared
+ * straight after), only once Delete is disabled, and only when focus was dropped to the page or is still in the toolbar.
+ */
+export const deleteFocusHandoff = (pressedThisRender: boolean, canDelete: boolean, focusDropped: boolean, focusInside: boolean): boolean => (
+  pressedThisRender && !canDelete && (focusDropped || focusInside)
+);

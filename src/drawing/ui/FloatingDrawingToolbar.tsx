@@ -4,10 +4,12 @@ import type { ChartPaletteConfig } from '../../charting/surface';
 import {
   clampToolbarPosition,
   DEFAULT_TOOLBAR_POSITION,
+  deleteFocusHandoff,
   gripNudge,
   isDocked,
-  moveToolbarPosition,
   nextFocusIndex,
+  nudgedPosition,
+  ToolbarDrag,
   uniqueIds,
   type Size,
   type ToolbarPosition,
@@ -129,14 +131,18 @@ export const FloatingDrawingToolbar = ({
   }, [dock, visible]);
   const docked = isDocked(dock, areaWidth, dockBelowWidth);
 
-  // A drag moves a local copy (no host render per frame) and reports once, on release.
-  const settled = clampToolbarPosition(position ?? DEFAULT_TOOLBAR_POSITION);
+  // Controlled when `position` is given: the host's position is what shows, except mid-drag, when a local copy follows
+  // the pointer (no host render per frame) until the release reports it. A move the host refuses or ignores is not
+  // kept. Without `position` the toolbar keeps its own.
+  const [ownPosition, setOwnPosition] = useState<ToolbarPosition>(DEFAULT_TOOLBAR_POSITION);
+  const settled = clampToolbarPosition(position ?? ownPosition);
   const [dragged, setDragged] = useState<ToolbarPosition | null>(null);
-  const drag = useRef<{ pointerId: number; x: number; y: number; from: ToolbarPosition; area: Size; bar: Size } | null>(null);
+  const drag = useRef(new ToolbarDrag()).current;
   const shown = dragged ?? settled;
-  // Any position the host passes (a new object, even with the same values: a snap back, a refused move) replaces the
-  // local copy, so the host's position is the one shown. Not mid-drag: the drag owns the toolbar until release.
-  useEffect(() => { if (!drag.current) setDragged(null); }, [position]);
+  const report = (next: ToolbarPosition) => {
+    if (position === undefined) setOwnPosition(next);
+    onPositionChange?.(next);
+  };
 
   const sizes = () => {
     const area = sizeOf(root.current?.parentElement);
@@ -149,52 +155,46 @@ export const FloatingDrawingToolbar = ({
     const measured = sizes();
     if (!measured) return;
     event.preventDefault();
-    drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, from: shown, ...measured };
+    drag.start(event.pointerId, event.clientX, event.clientY, settled, measured.area, measured.bar);
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer no longer active: drag without capture */ }
   };
   const onGripPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d || event.pointerId !== d.pointerId) return;
-    setDragged(moveToolbarPosition(d.from, event.clientX - d.x, event.clientY - d.y, d.area, d.bar));
+    const next = drag.move(event.pointerId, event.clientX, event.clientY);
+    if (next) setDragged(next);
   };
-  const endDrag = (event: React.PointerEvent<HTMLButtonElement>, report: boolean) => {
-    const d = drag.current;
-    if (!d || event.pointerId !== d.pointerId) return;
-    drag.current = null;
-    const final = moveToolbarPosition(d.from, event.clientX - d.x, event.clientY - d.y, d.area, d.bar);
-    if (report && (final.x !== d.from.x || final.y !== d.from.y)) {
-      setDragged(final);
-      onPositionChange?.(final);
-    } else {
-      setDragged(null);
-    }
+  const onGripPointerUp = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!drag.dragging) return;
+    const final = drag.end(event.pointerId, event.clientX, event.clientY);
+    // Batched with the host's own update: the next render shows the host's answer, never the local copy.
+    setDragged(null);
+    if (final) report(final);
+  };
+  const onGripPointerCancel = (event: React.PointerEvent<HTMLButtonElement>) => {
+    drag.cancel(event.pointerId);
+    setDragged(null);
   };
   const onGripKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    const delta = gripNudge(event.key, event.shiftKey);
-    if (!delta || docked) return;
+    if (docked || gripNudge(event.key, false) === null) return;
     event.preventDefault();
     event.stopPropagation();
     const measured = sizes();
-    if (!measured) return;
-    const next = moveToolbarPosition(shown, delta[0], delta[1], measured.area, measured.bar);
-    if (next.x === shown.x && next.y === shown.y) return;
-    setDragged(next);
-    onPositionChange?.(next);
+    const next = measured && nudgedPosition(settled, event.key, event.shiftKey, measured.area, measured.bar);
+    if (next) report(next);
   };
 
   // Roving focus over the buttons (the grip's arrows move the toolbar instead): one button is in the tab order.
   const [focusId, setFocusId] = useState<string | null>(null);
 
   // Delete usually disables itself (the host has nothing selected any more), and a disabled button drops focus to
-  // the page: hand it to the chevron so a keyboard user stays in the toolbar.
+  // the page: hand it to the chevron so a keyboard user stays in the toolbar. The press counts only for the render
+  // that answers it (the host's update is flushed with the click); the flag is cleared straight after, so a later,
+  // unrelated deselect never moves focus.
   const deletePressed = useRef(false);
-  useEffect(() => {
-    if (canDeleteSelected || !deletePressed.current) return;
-    deletePressed.current = false;
+  useIsomorphicLayoutEffect(() => {
     const active = typeof document !== 'undefined' ? document.activeElement : null;
-    if (!active || active === document.body || root.current?.contains(active)) {
-      root.current?.querySelector<HTMLButtonElement>('[data-toolbar-item="collapse"]')?.focus();
-    }
+    const handOff = deleteFocusHandoff(deletePressed.current, canDeleteSelected, !active || active === document.body,
+      Boolean(active && root.current?.contains(active)));
+    if (handOff) root.current?.querySelector<HTMLButtonElement>('[data-toolbar-item="collapse"]')?.focus();
   }, [canDeleteSelected]);
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('button[data-toolbar-item]:not([disabled])') ?? []);
@@ -274,10 +274,10 @@ export const FloatingDrawingToolbar = ({
           className="dwlf-tool-toolbar__grip"
           onPointerDown={onGripPointerDown}
           onPointerMove={onGripPointerMove}
-          onPointerUp={(e) => endDrag(e, true)}
-          onPointerCancel={(e) => endDrag(e, false)}
+          onPointerUp={onGripPointerUp}
+          onPointerCancel={onGripPointerCancel}
           onKeyDown={onGripKeyDown}
-          style={{ ...button, width: 18, cursor: drag.current ? 'grabbing' : 'grab', opacity: 0.6, touchAction: 'none' }}
+          style={{ ...button, width: 18, cursor: dragged ? 'grabbing' : 'grab', opacity: 0.6, touchAction: 'none' }}
         >
           <ToolIcon d={GLYPHS.grip} strokeWidth={2.4} />
         </button>
@@ -319,7 +319,11 @@ export const FloatingDrawingToolbar = ({
             aria-label="Delete selected drawing"
             title="Delete selected"
             className="dwlf-tool-toolbar__delete"
-            onClick={() => { deletePressed.current = true; onDeleteSelected(); }}
+            onClick={() => {
+              deletePressed.current = true;
+              onDeleteSelected();
+              setTimeout(() => { deletePressed.current = false; }, 0);
+            }}
             style={{ ...button, opacity: canDeleteSelected ? 1 : 0.35, cursor: canDeleteSelected ? 'pointer' : 'default' }}
           >
             <ToolIcon d={GLYPHS.bin} />
