@@ -173,6 +173,14 @@ export const FloatingDrawingToolbar = ({
     drag.cancel(event.pointerId);
     setDragged(null);
   };
+  // The grip unmounts when the toolbar docks or empties; a drag cut off that way ends, so the host's position shows.
+  const gripMounted = visible && !docked;
+  useEffect(() => {
+    if (gripMounted) return;
+    drag.reset();
+    setDragged(null);
+  }, [gripMounted, drag]);
+
   const onGripKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (docked || gripNudge(event.key, false) === null) return;
     event.preventDefault();
@@ -276,6 +284,7 @@ export const FloatingDrawingToolbar = ({
           onPointerMove={onGripPointerMove}
           onPointerUp={onGripPointerUp}
           onPointerCancel={onGripPointerCancel}
+          onLostPointerCapture={onGripPointerCancel}
           onKeyDown={onGripKeyDown}
           style={{ ...button, width: 18, cursor: dragged ? 'grabbing' : 'grab', opacity: 0.6, touchAction: 'none' }}
         >

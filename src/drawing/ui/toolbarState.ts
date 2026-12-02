@@ -164,6 +164,11 @@ export class ToolbarDrag {
   cancel(pointerId: number): void {
     if (this.active?.pointerId === pointerId) this.active = null;
   }
+
+  /** The grip went away mid-drag (the toolbar docked or emptied): end whatever drag there is, reporting nothing. */
+  reset(): void {
+    this.active = null;
+  }
 }
 
 /** A grip key's new position (to report), or null for a key that is not a nudge or a nudge that cannot move it. */

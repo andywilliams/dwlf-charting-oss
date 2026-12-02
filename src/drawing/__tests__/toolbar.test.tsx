@@ -129,6 +129,14 @@ describe('toolbar drag, nudge and delete-focus wiring (DWLF-1001)', () => {
     expect(drag.end(7, 400, 0)).toBeNull();
   });
 
+  it('reset ends any drag (the grip unmounted mid-drag), reporting nothing', () => {
+    const drag = new ToolbarDrag();
+    drag.start(3, 0, 0, { x: 0, y: 0 }, area, bar);
+    drag.reset();
+    expect(drag.dragging).toBe(false);
+    expect(drag.move(3, 100, 0)).toBeNull();
+  });
+
   it('a grip nudge gives the position to report, or null at an edge or for another key', () => {
     expect(nudgedPosition({ x: 0.5, y: 0 }, 'ArrowRight', true, area, bar)).toEqual({ x: 0.55, y: 0 });
     expect(nudgedPosition({ x: 0.5, y: 0 }, 'ArrowUp', false, area, bar)).toBeNull();
