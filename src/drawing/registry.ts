@@ -5,6 +5,10 @@
  * its menu, palette or toolbar from it, so every product works from one list instead of its own copy.
  * Hosts add their own tools (an alert line, an anchored VWAP), hide ones they do not offer, or
  * override any field (a label, an icon) with `resolveDrawingTools`.
+ *
+ * Tool ids are a stable contract: hosts save them (favourites, DWLF-1001; the library's ids are also the annotation
+ * types they make). An id is never renamed or reused, whatever its casing (`fibRetracement` and `fib_extension` both
+ * stay); a retired tool keeps its entry, so a saved list still resolves.
  */
 
 /** How a tool is placed: 1–3 clicks (or press-drag-release for the first two points), or a freehand stroke. */

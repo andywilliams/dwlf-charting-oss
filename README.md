@@ -352,6 +352,44 @@ const [tool, setTool] = useState<string | null>(null);
 - **Registry:** `DRAWING_TOOLS` lists the tools (id, label, group, icon path, point count, default shortcut) in menu order, `EXTRA_DRAWING_TOOLS` the ones a host opts into (positions, alert line, fib extension). `resolveDrawingTools({ add, hide, override })` makes a host's list and `groupDrawingTools(tools)` groups it for a menu. An `activeTool` id the registry does not know places one point.
 - **Drafts:** `onAnnotationCreate` gets `{ tool, points: [{ time, price }] }`; `annotationFromDraft` turns the library's tools into annotations, or build your own from the points. `onDraftChange` reports a placement in progress for tool-specific previews.
 
+### Tool palette and favourites toolbar
+
+Two presentational components to drive `activeTool` with. Both are controlled: the host keeps the armed tool, the starred tools and the toolbar's position (in its own state, localStorage or account), and the library stores nothing. Pass them the chart's `darkMode` and `palette` so they match it.
+
+```tsx
+import { DWLFChart, DrawingToolPalette, FloatingDrawingToolbar, type ToolbarPosition } from '@dwlf/charting';
+
+const [tool, setTool] = useState<string | null>(null);
+const [favourites, setFavourites] = useState<string[]>(['trendline', 'hline']);
+const [position, setPosition] = useState<ToolbarPosition>({ x: 0.5, y: 0 });
+
+<aside>
+  <DrawingToolPalette activeTool={tool} onToolChange={setTool} favourites={favourites} onFavouritesChange={setFavourites} />
+</aside>
+<div style={{ position: 'relative' }}>{/* the toolbar floats inside this element */}
+  <DWLFChart spec={spec} activeTool={tool} onToolChange={setTool} /* … */ />
+  <FloatingDrawingToolbar
+    favourites={favourites}
+    activeTool={tool}
+    onToolChange={setTool}
+    position={position}
+    onPositionChange={setPosition}
+    onDeleteSelected={deleteSelected}
+    canDeleteSelected={selectedId !== null}
+  />
+</div>
+```
+
+- **`DrawingToolPalette`:** the tools by group, each row an icon, a name, its shortcut and a star (`onFavouritesChange` gets the new list; leave it out for no stars). Choosing the armed tool again calls `onToolChange(null)`. Groups fold; `openGroups` / `onOpenGroupsChange` control that, or leave them out and the palette keeps it. Keyboard: Up / Down, Home / End between headers and tools, Enter or Space to arm, Right to a tool's star and Left back, Right / Left on a header to open and close it. It binds no shortcut keys: the registry's `shortcut` is for the host to bind.
+- **`FloatingDrawingToolbar`:** shown while at least one favourite is a known tool. A drag grip, the starred tools in `favourites` order, delete-selected (with `onDeleteSelected`; disabled until `canDeleteSelected`), anything you pass as `children` (a colour or width picker), and a chevron that folds it to the grip (`collapsed` / `onCollapsedChange`, or uncontrolled).
+- **Position:** `{ x, y }`, each a fraction from 0 (flush left / top) to 1 (flush right / bottom) of the room inside the parent element, so a stored position stays on screen at any chart size. A drag moves the toolbar locally and calls `onPositionChange` once, on release; with the grip focused, the arrow keys move it (Shift for bigger steps) and report each move. `clampToolbarPosition` cleans a restored value; `DEFAULT_TOOLBAR_POSITION` is top centre.
+- **Docking:** while the parent is narrower than `dockBelowWidth` (600px), the toolbar docks along its bottom edge, full width and without the grip. That covers the bottom ~38px of the chart (the time axis), so a phone layout may want that much padding below the chart. `dock="always"` / `"never"` force it.
+- **Keyboard:** Tab reaches the first tool, and Left / Right, Home / End move between buttons. On the grip the arrows move the toolbar instead; Home / End or Tab move on.
+- `toggleFavourite(favourites, id)` adds or removes a star, for a host's own star buttons.
+- **Saving them:** favourites are registry tool ids, which are a stable contract (never renamed or reused). An id the toolbar's `tools` does not hold (default `ALL_DRAWING_TOOLS`, as the chart's) is skipped, not removed, so a saved list survives a tool a host hides. A position is only ever a pair of fractions: a restored one is clamped, so a stale value can't put the toolbar off screen.
+- **Log panes:** the chart ignores `activeTool` on a log price pane; pass `disabled` to both so their tools can't be armed there (stars, delete and collapse still work).
+- **Defaults:** `darkMode` defaults to true, as the chart's. Colours come from the chart's `palette` keys: `tooltipBackground` (floating toolbar), `background` (docked toolbar), `text`, and `grid` (borders); `accentColor` sets the armed highlight. `className` / `style` and the `dwlf-tool-palette*` / `dwlf-tool-toolbar*` classes are there for further styling.
+
 ## Hooks
 
 ```tsx
