@@ -112,6 +112,22 @@ describe('FloatingDrawingToolbar (server-rendered markup)', () => {
     expect(docked).not.toContain('Move toolbar');
   });
 
+  it('disabled: tools cannot be armed (and leave the tab order); delete and collapse stay', () => {
+    const markup = renderToStaticMarkup(<FloatingDrawingToolbar favourites={['brush']} disabled onDeleteSelected={() => {}} canDeleteSelected />);
+    expect(markup).toMatch(/disabled=""[^>]*aria-label="Freehand Draw"/);
+    expect(markup).toMatch(/data-toolbar-item="grip" tabindex="0"/);
+    expect(markup).toMatch(/data-toolbar-item="delete" tabindex="-1"/);
+    const palette = renderToStaticMarkup(<DrawingToolPalette disabled favourites={[]} onFavouritesChange={() => {}} />);
+    expect(palette).toContain('aria-disabled="true"');
+    expect(palette).not.toMatch(/aria-label="Add Trend Line to favourites"[^>]*disabled/);
+  });
+
+  it('looks favourites up in every tool by default (an opt-in extra resolves), and defaults to dark like the chart', () => {
+    const markup = renderToStaticMarkup(<FloatingDrawingToolbar favourites={['alert_line']} />);
+    expect(markup).toContain('aria-label="Alert Line"');
+    expect(markup).toContain(`color:${resolveToolsTheme(true).text}`);
+  });
+
   it('is exported from the package root with its helpers', () => {
     expect(typeof pkg.DrawingToolPalette).toBe('function');
     expect(typeof pkg.FloatingDrawingToolbar).toBe('function');

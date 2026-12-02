@@ -1,11 +1,14 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { DRAWING_TOOLS, DRAWING_TOOL_GROUPS, groupDrawingTools, type DrawingTool, type DrawingToolGroup } from '../registry';
-import type { ChartPaletteConfig } from '../../components/DWLFChart';
+import type { ChartPaletteConfig } from '../../charting/surface';
 import { nextFocusIndex, toggleFavourite } from './toolbarState';
 import { resolveToolsTheme, StarIcon, ToolIcon, GLYPHS } from './theme';
 
 export interface DrawingToolPaletteProps {
-  /** The tools to list (default `DRAWING_TOOLS`; build a host's set with `resolveDrawingTools`). */
+  /**
+   * The tools to list (default `DRAWING_TOOLS`, the menu). The opt-in `EXTRA_DRAWING_TOOLS` (positions, alert line,
+   * fib extension) join with `resolveDrawingTools({ add })`, as a host's own tools do.
+   */
   tools?: readonly DrawingTool[];
   /** Group order and labels (default `DRAWING_TOOL_GROUPS`). */
   groups?: readonly DrawingToolGroup[];
@@ -22,6 +25,12 @@ export interface DrawingToolPaletteProps {
   onOpenGroupsChange?: (openGroups: string[]) => void;
   /** Show each tool's default shortcut on its row (default true). The palette binds no keys. */
   showShortcuts?: boolean;
+  /**
+   * The tools can't be armed (stars still work): pass true where the chart ignores `activeTool`, i.e. its price pane
+   * is on a log scale or it has no pane 'price'.
+   */
+  disabled?: boolean;
+  /** Default true, as the chart's. */
   darkMode?: boolean;
   /** The chart's `palette` prop, so the palette matches the chart. */
   palette?: ChartPaletteConfig;
@@ -53,7 +62,8 @@ export const DrawingToolPalette = ({
   openGroups,
   onOpenGroupsChange,
   showShortcuts = true,
-  darkMode = false,
+  disabled = false,
+  darkMode = true,
   palette,
   accentColor,
   className,
@@ -153,14 +163,17 @@ export const DrawingToolPalette = ({
                     data-palette-key={tKey}
                     tabIndex={current === tKey ? 0 : -1}
                     aria-pressed={armed}
+                    aria-disabled={disabled || undefined}
                     title={tool.shortcut ? `${tool.label} (${tool.shortcut.toUpperCase()})` : tool.label}
                     className={['dwlf-tool-palette__tool', armed ? 'dwlf-tool-palette__tool--armed' : ''].filter(Boolean).join(' ')}
-                    onClick={() => onToolChange?.(armed ? null : tool.id)}
+                    onClick={() => { if (!disabled) onToolChange?.(armed ? null : tool.id); }}
                     onFocus={() => setFocusKey(tKey)}
                     style={{
                       ...rowBase,
                       flex: 1,
                       padding: '5px 6px',
+                      opacity: disabled ? 0.45 : 1,
+                      cursor: disabled ? 'default' : 'pointer',
                       background: armed ? theme.accentSoft : 'transparent',
                       boxShadow: armed ? `inset 2px 0 0 ${theme.accent}` : 'none',
                     }}

@@ -354,7 +354,7 @@ const [tool, setTool] = useState<string | null>(null);
 
 ### Tool palette and favourites toolbar
 
-Two presentational components to drive `activeTool` with. Both are controlled: the host keeps the armed tool, the starred tools and the toolbar's position (in its own state, localStorage or account), and the library stores nothing. They take the chart's `darkMode` and `palette`, so they match it.
+Two presentational components to drive `activeTool` with. Both are controlled: the host keeps the armed tool, the starred tools and the toolbar's position (in its own state, localStorage or account), and the library stores nothing. Pass them the chart's `darkMode` and `palette` so they match it.
 
 ```tsx
 import { DWLFChart, DrawingToolPalette, FloatingDrawingToolbar, type ToolbarPosition } from '@dwlf/charting';
@@ -386,6 +386,9 @@ const [position, setPosition] = useState<ToolbarPosition>({ x: 0.5, y: 0 });
 - **Docking:** while the parent is narrower than `dockBelowWidth` (600px), the toolbar docks along its bottom edge, full width and without the grip. That covers the bottom ~38px of the chart (the time axis), so a phone layout may want that much padding below the chart. `dock="always"` / `"never"` force it.
 - **Keyboard:** Tab reaches the first tool, and Left / Right, Home / End move between buttons. On the grip the arrows move the toolbar instead; Home / End or Tab move on.
 - `toggleFavourite(favourites, id)` adds or removes a star, for a host's own star buttons.
+- **Saving them:** favourites are registry tool ids, which are a stable contract (never renamed or reused). An id the toolbar's `tools` does not hold (default `ALL_DRAWING_TOOLS`, as the chart's) is skipped, not removed, so a saved list survives a tool a host hides. A position is only ever a pair of fractions: a restored one is clamped, so a stale value can't put the toolbar off screen.
+- **Log panes:** the chart ignores `activeTool` on a log price pane; pass `disabled` to both so their tools can't be armed there (stars, delete and collapse still work).
+- **Defaults:** `darkMode` defaults to true, as the chart's. Colours come from the chart's `palette` keys: `tooltipBackground` (floating toolbar), `background` (docked toolbar), `text`, and `grid` (borders); `accentColor` sets the armed highlight. `className` / `style` and the `dwlf-tool-palette*` / `dwlf-tool-toolbar*` classes are there for further styling.
 
 ## Hooks
 

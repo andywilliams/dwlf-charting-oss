@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DRAWING_TOOLS, type DrawingTool } from '../registry';
-import type { ChartPaletteConfig } from '../../components/DWLFChart';
+import { ALL_DRAWING_TOOLS, type DrawingTool } from '../registry';
+import type { ChartPaletteConfig } from '../../charting/surface';
 import {
   clampToolbarPosition,
   DEFAULT_TOOLBAR_POSITION,
@@ -15,7 +15,10 @@ import { resolveToolsTheme, ToolIcon, GLYPHS } from './theme';
 export interface FloatingDrawingToolbarProps {
   /** Starred tool ids, in toolbar order. The toolbar renders nothing while none resolves to a tool. */
   favourites: readonly string[];
-  /** Where the ids are looked up (default `DRAWING_TOOLS`; pass the same set as the palette). */
+  /**
+   * Where the ids are looked up (default `ALL_DRAWING_TOOLS`, as the chart's `drawingTools`; pass a host's own set
+   * when it has tools of its own). An id it does not hold is skipped, not removed: the host's saved list keeps it.
+   */
   tools?: readonly DrawingTool[];
   /** The armed tool: pass the chart's `activeTool`. */
   activeTool?: string | null;
@@ -28,6 +31,8 @@ export interface FloatingDrawingToolbarProps {
   /** Folded to the grip and chevron. Controlled when given; otherwise the toolbar keeps it. */
   collapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
+  /** The tools can't be armed (delete and collapse still work): pass true where the chart ignores `activeTool`. */
+  disabled?: boolean;
   /** Shows a delete button that calls this (the host deletes its selected annotation). */
   onDeleteSelected?: () => void;
   /** Whether something is selected to delete (default false: the button shows, disabled). */
@@ -40,6 +45,7 @@ export interface FloatingDrawingToolbarProps {
   dockBelowWidth?: number;
   /** Extra controls after the tools (a colour or width picker), in the host's own markup. */
   children?: React.ReactNode;
+  /** Default true, as the chart's. */
   darkMode?: boolean;
   /** The chart's `palette` prop, so the toolbar matches the chart. */
   palette?: ChartPaletteConfig;
@@ -72,7 +78,7 @@ const sizeOf = (el: Element | null | undefined): Size | null => {
  */
 export const FloatingDrawingToolbar = ({
   favourites,
-  tools = DRAWING_TOOLS,
+  tools = ALL_DRAWING_TOOLS,
   activeTool = null,
   onToolChange,
   position,
@@ -83,8 +89,9 @@ export const FloatingDrawingToolbar = ({
   canDeleteSelected = false,
   dock = 'auto',
   dockBelowWidth = 600,
+  disabled = false,
   children,
-  darkMode = false,
+  darkMode = true,
   palette,
   accentColor,
   className,
@@ -202,7 +209,7 @@ export const FloatingDrawingToolbar = ({
 
   const ids = [
     ...(docked ? [] : ['grip']),
-    ...(isCollapsed ? [] : starred.map((tool) => `tool:${tool.id}`)),
+    ...(isCollapsed || disabled ? [] : starred.map((tool) => `tool:${tool.id}`)),
     ...(!isCollapsed && onDeleteSelected && canDeleteSelected ? ['delete'] : []),
     'collapse',
   ];
@@ -267,11 +274,18 @@ export const FloatingDrawingToolbar = ({
             type="button"
             {...roving(`tool:${tool.id}`)}
             aria-pressed={armed}
+            disabled={disabled}
             aria-label={tool.label}
             title={tool.shortcut ? `${tool.label} (${tool.shortcut.toUpperCase()})` : tool.label}
             className={['dwlf-tool-toolbar__tool', armed ? 'dwlf-tool-toolbar__tool--armed' : ''].filter(Boolean).join(' ')}
             onClick={() => onToolChange?.(armed ? null : tool.id)}
-            style={{ ...button, background: armed ? theme.accentSoft : 'transparent', color: armed ? theme.accent : 'inherit' }}
+            style={{
+              ...button,
+              background: armed ? theme.accentSoft : 'transparent',
+              color: armed ? theme.accent : 'inherit',
+              opacity: disabled ? 0.4 : 1,
+              cursor: disabled ? 'default' : 'pointer',
+            }}
           >
             <ToolIcon d={tool.icon} />
           </button>

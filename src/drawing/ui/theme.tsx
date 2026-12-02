@@ -1,6 +1,5 @@
 import React from 'react';
-// Type-only: erased at build, so the drawing module takes no runtime dependency on the chart component.
-import type { ChartPaletteConfig } from '../../components/DWLFChart';
+import { resolveSurfaceColors, type ChartPaletteConfig } from '../../charting/surface';
 
 /** The colours the palette and toolbar draw with, from the chart's own `palette` prop and mode. */
 export interface ToolsTheme {
@@ -15,13 +14,15 @@ export interface ToolsTheme {
 }
 
 export const resolveToolsTheme = (darkMode: boolean, palette?: ChartPaletteConfig, accentColor?: string): ToolsTheme => {
-  const surface = (darkMode ? palette?.dark : palette?.light) ?? {};
+  // The chart's own surface colours (one resolver), so the toolbar matches the chart and its defaults.
+  const surface = resolveSurfaceColors(darkMode, palette);
   const accent = accentColor || (darkMode ? '#60a5fa' : '#2563eb');
   return {
-    background: surface.tooltipBackground || surface.background || (darkMode ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.97)'),
-    solidBackground: surface.background || (darkMode ? '#0f172a' : '#ffffff'),
-    text: surface.text || (darkMode ? '#e2e8f0' : '#1f2937'),
-    border: surface.grid || (darkMode ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.14)'),
+    background: surface.tooltipBackground,
+    solidBackground: surface.background,
+    text: surface.text,
+    // The chart's default grid colour is too faint to edge a floating panel: a host's `grid` is used when it sets one.
+    border: (darkMode ? palette?.dark?.grid : palette?.light?.grid) || (darkMode ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.14)'),
     accent,
     accentSoft: `color-mix(in srgb, ${accent} 18%, transparent)`,
   };
