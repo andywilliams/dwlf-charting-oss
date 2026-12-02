@@ -4,9 +4,11 @@ import type { ChartPaletteConfig } from '../../charting/surface';
 import {
   clampToolbarPosition,
   DEFAULT_TOOLBAR_POSITION,
+  gripNudge,
+  isDocked,
   moveToolbarPosition,
   nextFocusIndex,
-  nudgeStep,
+  uniqueIds,
   type Size,
   type ToolbarPosition,
 } from './toolbarState';
@@ -99,7 +101,7 @@ export const FloatingDrawingToolbar = ({
   'aria-label': ariaLabel = 'Favourite drawing tools',
 }: FloatingDrawingToolbarProps) => {
   const theme = resolveToolsTheme(darkMode, palette, accentColor);
-  const starred = favourites
+  const starred = uniqueIds(favourites)
     .map((id) => tools.find((tool) => tool.id === id))
     .filter((tool): tool is DrawingTool => Boolean(tool));
 
@@ -125,14 +127,16 @@ export const FloatingDrawingToolbar = ({
     observer.observe(area);
     return () => observer.disconnect();
   }, [dock, visible]);
-  const docked = dock === 'always' || (dock === 'auto' && areaWidth !== null && areaWidth < dockBelowWidth);
+  const docked = isDocked(dock, areaWidth, dockBelowWidth);
 
   // A drag moves a local copy (no host render per frame) and reports once, on release.
   const settled = clampToolbarPosition(position ?? DEFAULT_TOOLBAR_POSITION);
   const [dragged, setDragged] = useState<ToolbarPosition | null>(null);
   const drag = useRef<{ pointerId: number; x: number; y: number; from: ToolbarPosition; area: Size; bar: Size } | null>(null);
   const shown = dragged ?? settled;
-  useEffect(() => { if (!drag.current) setDragged(null); }, [position?.x, position?.y]);
+  // Any position the host passes (a new object, even with the same values: a snap back, a refused move) replaces the
+  // local copy, so the host's position is the one shown. Not mid-drag: the drag owns the toolbar until release.
+  useEffect(() => { if (!drag.current) setDragged(null); }, [position]);
 
   const sizes = () => {
     const area = sizeOf(root.current?.parentElement);
@@ -166,8 +170,7 @@ export const FloatingDrawingToolbar = ({
     }
   };
   const onGripKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    const step = nudgeStep(event.shiftKey);
-    const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+    const delta = gripNudge(event.key, event.shiftKey);
     if (!delta || docked) return;
     event.preventDefault();
     event.stopPropagation();
@@ -181,6 +184,18 @@ export const FloatingDrawingToolbar = ({
 
   // Roving focus over the buttons (the grip's arrows move the toolbar instead): one button is in the tab order.
   const [focusId, setFocusId] = useState<string | null>(null);
+
+  // Delete usually disables itself (the host has nothing selected any more), and a disabled button drops focus to
+  // the page: hand it to the chevron so a keyboard user stays in the toolbar.
+  const deletePressed = useRef(false);
+  useEffect(() => {
+    if (canDeleteSelected || !deletePressed.current) return;
+    deletePressed.current = false;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!active || active === document.body || root.current?.contains(active)) {
+      root.current?.querySelector<HTMLButtonElement>('[data-toolbar-item="collapse"]')?.focus();
+    }
+  }, [canDeleteSelected]);
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('button[data-toolbar-item]:not([disabled])') ?? []);
     const index = buttons.indexOf(event.target as HTMLButtonElement);
@@ -199,7 +214,9 @@ export const FloatingDrawingToolbar = ({
   };
   const divider = <span aria-hidden="true" style={{ width: 1, alignSelf: 'stretch', margin: '4px 2px', background: theme.border }} />;
   const placement: React.CSSProperties = docked
-    ? { left: 0, right: 0, bottom: 0, borderRadius: 0, borderWidth: '1px 0 0 0', overflowX: 'auto', justifyContent: 'center' }
+    // Centred by the spacers below, not justify-content: centring an overflowing row would push its first buttons off
+    // the start edge, out of scroll reach. The spacers shrink to nothing when the row is wider than the screen.
+    ? { left: 0, right: 0, bottom: 0, borderRadius: 0, borderWidth: '1px 0 0 0', overflowX: 'auto', touchAction: 'pan-x' }
     : {
       left: `${shown.x * 100}%`,
       top: `${shown.y * 100}%`,
@@ -243,7 +260,6 @@ export const FloatingDrawingToolbar = ({
         borderColor: theme.border,
         borderWidth: 1,
         boxShadow: docked ? 'none' : '0 4px 14px rgba(0, 0, 0, 0.16)',
-        touchAction: 'none',
         userSelect: 'none',
         ...placement,
         ...style,
@@ -261,11 +277,12 @@ export const FloatingDrawingToolbar = ({
           onPointerUp={(e) => endDrag(e, true)}
           onPointerCancel={(e) => endDrag(e, false)}
           onKeyDown={onGripKeyDown}
-          style={{ ...button, width: 18, cursor: drag.current ? 'grabbing' : 'grab', opacity: 0.6 }}
+          style={{ ...button, width: 18, cursor: drag.current ? 'grabbing' : 'grab', opacity: 0.6, touchAction: 'none' }}
         >
           <ToolIcon d={GLYPHS.grip} strokeWidth={2.4} />
         </button>
       )}
+      {docked && <span aria-hidden="true" style={{ flex: '1 0 0' }} />}
       {!isCollapsed && starred.map((tool) => {
         const armed = tool.id === activeTool;
         return (
@@ -302,7 +319,7 @@ export const FloatingDrawingToolbar = ({
             aria-label="Delete selected drawing"
             title="Delete selected"
             className="dwlf-tool-toolbar__delete"
-            onClick={() => onDeleteSelected()}
+            onClick={() => { deletePressed.current = true; onDeleteSelected(); }}
             style={{ ...button, opacity: canDeleteSelected ? 1 : 0.35, cursor: canDeleteSelected ? 'pointer' : 'default' }}
           >
             <ToolIcon d={GLYPHS.bin} />
@@ -322,6 +339,7 @@ export const FloatingDrawingToolbar = ({
           <ToolIcon d={GLYPHS.chevron} size={14} />
         </span>
       </button>
+      {docked && <span aria-hidden="true" style={{ flex: '1 0 0' }} />}
     </div>
   );
 };

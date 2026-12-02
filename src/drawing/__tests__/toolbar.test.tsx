@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  gripNudge,
+  isDocked,
+  paletteKeyAction,
+  uniqueIds,
+  type PaletteItem,
   clampToolbarPosition,
   moveToolbarPosition,
   nextFocusIndex,
@@ -51,6 +56,47 @@ describe('toolbar state (DWLF-1001)', () => {
     const theme = resolveToolsTheme(true, { dark: { text: '#abcdef', grid: '#123456', tooltipBackground: '#000000' } }, '#ff0000');
     expect(theme).toMatchObject({ text: '#abcdef', border: '#123456', background: '#000000', accent: '#ff0000' });
     expect(resolveToolsTheme(false).text).toBe('#1f2937');
+  });
+});
+
+describe('toolbar keyboard, dock and favourites rules', () => {
+  it('grip arrows nudge 8px, Shift 40px; other keys do nothing', () => {
+    expect(gripNudge('ArrowLeft', false)).toEqual([-8, 0]);
+    expect(gripNudge('ArrowDown', true)).toEqual([0, 40]);
+    expect(gripNudge('Enter', false)).toBeNull();
+  });
+
+  it('docks below the breakpoint in auto (never before it is measured), and when forced', () => {
+    expect(isDocked('auto', 390, 600)).toBe(true);
+    expect(isDocked('auto', 900, 600)).toBe(false);
+    expect(isDocked('auto', null, 600)).toBe(false);
+    expect(isDocked('always', 900, 600)).toBe(true);
+    expect(isDocked('never', 300, 600)).toBe(false);
+  });
+
+  it('keeps each favourite once, first place kept', () => {
+    expect(uniqueIds(['brush', 'hline', 'brush'])).toEqual(['brush', 'hline']);
+  });
+
+  const items: PaletteItem[] = [
+    { key: 'g:lines', kind: 'group', group: 'lines' },
+    { key: 't:hline', kind: 'tool', tool: 'hline' },
+    { key: 't:ray', kind: 'tool', tool: 'ray' },
+  ];
+  it('palette: Up / Down / End move (a star counts as its row), wrapping', () => {
+    expect(paletteKeyAction(items, 'g:lines', 'ArrowDown', true)).toEqual({ focus: 't:hline', handled: true });
+    expect(paletteKeyAction(items, 's:hline', 'ArrowDown', true)).toEqual({ focus: 't:ray', handled: true });
+    expect(paletteKeyAction(items, 'g:lines', 'ArrowUp', true)).toEqual({ focus: 't:ray', handled: true });
+    expect(paletteKeyAction(items, 't:hline', 'End', true)).toEqual({ focus: 't:ray', handled: true });
+    expect(paletteKeyAction(items, 't:hline', 'a', true)).toEqual({ handled: false });
+  });
+
+  it('palette: Right / Left open and close a group, and move between a tool and its star (only with stars)', () => {
+    expect(paletteKeyAction(items, 'g:lines', 'ArrowLeft', true)).toEqual({ group: { id: 'lines', open: false }, handled: true });
+    expect(paletteKeyAction(items, 'g:lines', 'ArrowRight', true)).toEqual({ group: { id: 'lines', open: true }, handled: true });
+    expect(paletteKeyAction(items, 't:ray', 'ArrowRight', true)).toEqual({ focus: 's:ray', handled: true });
+    expect(paletteKeyAction(items, 's:ray', 'ArrowLeft', true)).toEqual({ focus: 't:ray', handled: true });
+    expect(paletteKeyAction(items, 't:ray', 'ArrowRight', false)).toEqual({ handled: true });
   });
 });
 
@@ -126,6 +172,15 @@ describe('FloatingDrawingToolbar (server-rendered markup)', () => {
     const markup = renderToStaticMarkup(<FloatingDrawingToolbar favourites={['alert_line']} />);
     expect(markup).toContain('aria-label="Alert Line"');
     expect(markup).toContain(`color:${resolveToolsTheme(true).text}`);
+  });
+
+  it('a repeated favourite renders once; docked has the centring spacers and no touch-action on the bar', () => {
+    const markup = renderToStaticMarkup(<FloatingDrawingToolbar favourites={['brush', 'brush']} dock="always" />);
+    expect(markup.match(/aria-label="Freehand Draw"/g)).toHaveLength(1);
+    expect(markup.match(/flex:1 0 0/g)).toHaveLength(2);
+    expect(markup).toContain('touch-action:pan-x');
+    const rootStyle = markup.match(/^<div[^>]*style="([^"]*)"/)?.[1] ?? '';
+    expect(rootStyle).not.toContain('justify-content');
   });
 
   it('is exported from the package root with its helpers', () => {

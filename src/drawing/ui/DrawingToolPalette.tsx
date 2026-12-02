@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { DRAWING_TOOLS, DRAWING_TOOL_GROUPS, groupDrawingTools, type DrawingTool, type DrawingToolGroup } from '../registry';
 import type { ChartPaletteConfig } from '../../charting/surface';
-import { nextFocusIndex, toggleFavourite } from './toolbarState';
+import { paletteKeyAction, toggleFavourite } from './toolbarState';
 import { resolveToolsTheme, StarIcon, ToolIcon, GLYPHS } from './theme';
 
 export interface DrawingToolPaletteProps {
@@ -103,20 +103,15 @@ export const DrawingToolPalette = ({
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const key = keyOf(event.target as Element);
     if (!key) return;
-    const rowKey = key.startsWith('s:') ? `t:${key.slice(2)}` : key;
-    const index = items.findIndex((i) => i.key === rowKey);
-    const item = items[index];
-    let target: string | null = null;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      const right = event.key === 'ArrowRight';
-      if (item?.kind === 'group') toggleGroup(item.group, right);
-      else if (item?.kind === 'tool' && onFavouritesChange) target = right ? `s:${item.tool.id}` : `t:${item.tool.id}`;
-    } else {
-      const next = nextFocusIndex(index, event.key, items.length, 'vertical');
-      if (next !== null) target = items[next].key;
-    }
-    if (target !== null || event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') event.preventDefault();
-    if (target) focus(target);
+    const action = paletteKeyAction(
+      items.map((i) => (i.kind === 'group' ? i : { key: i.key, kind: 'tool' as const, tool: i.tool.id })),
+      key,
+      event.key,
+      Boolean(onFavouritesChange),
+    );
+    if (action.handled) event.preventDefault();
+    if (action.group) toggleGroup(action.group.id, action.group.open);
+    if (action.focus) focus(action.focus);
   };
 
   const rowBase: React.CSSProperties = {

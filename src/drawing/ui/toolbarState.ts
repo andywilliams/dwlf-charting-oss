@@ -79,3 +79,52 @@ export const nextFocusIndex = (
 
 /** The px a keyboard nudge of the toolbar grip moves: Shift moves further. */
 export const nudgeStep = (shift: boolean): number => (shift ? 40 : 8);
+
+/** The (dx, dy) px an arrow key on the focused grip moves the toolbar, or null for any other key. */
+export const gripNudge = (key: string, shift: boolean): [number, number] | null => {
+  const step = nudgeStep(shift);
+  switch (key) {
+    case 'ArrowLeft': return [-step, 0];
+    case 'ArrowRight': return [step, 0];
+    case 'ArrowUp': return [0, -step];
+    case 'ArrowDown': return [0, step];
+    default: return null;
+  }
+};
+
+/** Whether the toolbar docks: forced by `dock`, or (auto) while the measured area is narrower than the breakpoint. */
+export const isDocked = (dock: 'auto' | 'always' | 'never', areaWidth: number | null, dockBelowWidth: number): boolean => (
+  dock === 'always' || (dock === 'auto' && areaWidth !== null && areaWidth < dockBelowWidth)
+);
+
+/** The ids once each, first occurrence kept (restored favourites can repeat one). */
+export const uniqueIds = (ids: readonly string[]): string[] => [...new Set(ids)];
+
+/** A focusable item of the palette, in display order. */
+export type PaletteItem = { key: string; kind: 'group'; group: string } | { key: string; kind: 'tool'; tool: string };
+
+/** What a key does in the palette: move focus to an item key (`s:<id>` is a tool's star), and/or open or close a group. */
+export interface PaletteKeyAction {
+  focus?: string;
+  group?: { id: string; open: boolean };
+  /** The key is the palette's (the browser's default, e.g. scrolling, is prevented). */
+  handled: boolean;
+}
+
+/**
+ * The palette's keyboard rule. Up / Down / Home / End move between items (a star counts as its row); Right / Left on
+ * a group header open / close it; on a tool, Right moves to its star and Left back (only with stars).
+ */
+export const paletteKeyAction = (items: readonly PaletteItem[], focusedKey: string, key: string, hasStars: boolean): PaletteKeyAction => {
+  const rowKey = focusedKey.startsWith('s:') ? `t:${focusedKey.slice(2)}` : focusedKey;
+  const index = items.findIndex((i) => i.key === rowKey);
+  const item = items[index];
+  if (key === 'ArrowRight' || key === 'ArrowLeft') {
+    const right = key === 'ArrowRight';
+    if (item?.kind === 'group') return { group: { id: item.group, open: right }, handled: true };
+    if (item?.kind === 'tool' && hasStars) return { focus: right ? `s:${item.tool}` : `t:${item.tool}`, handled: true };
+    return { handled: true };
+  }
+  const next = nextFocusIndex(index, key, items.length, 'vertical');
+  return next === null ? { handled: false } : { focus: items[next].key, handled: true };
+};

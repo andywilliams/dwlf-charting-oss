@@ -8,7 +8,7 @@
  *
  * Tool ids are a stable contract: hosts save them (favourites, DWLF-1001; the library's ids are also the annotation
  * types they make). An id is never renamed or reused, whatever its casing (`fibRetracement` and `fib_extension` both
- * stay); a retired tool keeps its entry, or an alias here, so a saved list still resolves.
+ * stay); a retired tool keeps its entry, so a saved list still resolves.
  */
 
 /** How a tool is placed: 1–3 clicks (or press-drag-release for the first two points), or a freehand stroke. */
