@@ -41,7 +41,10 @@ import {
   collectSpecTimes,
   findClosestTime,
   resolveFractionalIndex,
+  resolvePaneDomain,
 } from '../charting/scales';
+import { resolveAxisZoom, useAxisZoom, type AxisZoomOptions, type AxisZoomState, type ManualDomains } from '../hooks/useAxisZoom';
+import { isDefaultTimeWindow } from '../utils/axisZoom';
 import { ALL_DRAWING_TOOLS, type DrawingTool } from '../drawing/registry';
 import type { DrawingConverter, DrawingDraft } from '../drawing/DrawingController';
 import { chartDrawingConverter, drawingSnaps, type ChartConverterInput } from '../drawing/chartConverter';
@@ -1307,6 +1310,17 @@ export interface DWLFChartProps {
   snapToCandles?: boolean;
   /** Colour and width of the drawing preview (default #3b82f6, 2px: `createBrushAnnotation`'s defaults). */
   drawingStyle?: { color?: string; lineWidth?: number };
+  /**
+   * TradingView-style axis drag zoom (default off). Drag the price axis (the right edge of a pane) up to stretch
+   * prices, down to squeeze them: that pane leaves auto-scale until reset. Drag the time axis (the foot of the chart)
+   * right to zoom in, left to zoom out, the latest bar staying put. Double-click (or double-tap) an axis to reset it;
+   * the corner buttons are A (prices back to auto) and ⟲ (reset the whole view, shown when it has changed). Needs
+   * `enablePanZoom`; does nothing while `visibleRange` is set or a drawing tool is armed. A new series, or a host
+   * `visibleRange`, returns prices to auto. `true` turns on every part; an object picks them.
+   */
+  axisZoom?: boolean | AxisZoomOptions;
+  /** Called when axis zoom changes what is non-default: the panes on a manual price scale, and whether time shows its default window. */
+  onAxisZoomChange?: (state: AxisZoomState) => void;
 }
 
 /** The reader's pan/zoom window, as `onViewportChange` reports it. Indices count real bars, then blank slots. */
@@ -1341,6 +1355,10 @@ export interface DwlfChartHandle {
    * it is kept and applied when pan/zoom takes over, so a host can hand the reader the window an ease ended on.
    */
   setVisibleTimeRange(range: VisibleRange): void;
+  /** Returns every pane's prices to auto-scale and time to its default window (`resetView`). */
+  resetChart(): void;
+  /** Returns one pane's prices (or, with no id, every pane's) to auto-scale after an axis drag. */
+  setPriceAuto(paneId?: string): void;
 }
 
 const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart(
@@ -1385,6 +1403,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     onDraftChange,
     snapToCandles,
     drawingStyle,
+    axisZoom,
+    onAxisZoomChange,
   },
   ref,
 ) {
@@ -1435,6 +1455,16 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   );
   const fixedRangeEnabled = shownRange !== undefined && baseSeriesData.length > 0;
   const panEnabled = enablePanZoom && !fixedRangeEnabled && baseSeriesData.length > 0;
+  // Axis drag zoom (DWLF-1090): the reader's manual price domain per pane, applied while axis zoom is on.
+  const axisZoomOptions = useMemo(
+    () => resolveAxisZoom(axisZoom),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [typeof axisZoom === 'object' && axisZoom ? `${axisZoom.price}:${axisZoom.time}:${axisZoom.controls}` : axisZoom],
+  );
+  const [manualDomains, setManualDomains] = useState<ManualDomains>({});
+  const clearManualDomains = useCallback(() => {
+    setManualDomains(current => (Object.keys(current).length ? {} : current));
+  }, []);
   const compressEnabled = compressGaps && !fixedRangeEnabled && baseSeriesData.length > 0;
 
   const {
@@ -1541,11 +1571,26 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     });
     panSeriesRef.current = { bars: baseSeriesData, times: baseTimes };
     panInitializedRef.current = true;
-    if (fresh) pendingTimeRangeRef.current = null;
+    if (fresh) {
+      pendingTimeRangeRef.current = null;
+      // A different series (or pan/zoom taking over from a host range) opens with prices on auto.
+      clearManualDomains();
+    }
     if (!placedWindow) return;
     const placed = panSetViewport(placedWindow.start, placedWindow.end);
     placedWindowRef.current = placed.start === current.start && placed.end === current.end ? null : placed;
-  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, slotMs, initialVisibleCount, panSetViewport]);
+  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
+
+  // A host range or a new timeframe returns prices to auto (a timeframe switch keeps its time span: DWLF-427).
+  useEffect(() => {
+    if (hostRangeSet) clearManualDomains();
+  }, [hostRangeSet, clearManualDomains]);
+  const timeframeRef = useRef(timeframe);
+  useEffect(() => {
+    if (timeframeRef.current === timeframe) return;
+    timeframeRef.current = timeframe;
+    clearManualDomains();
+  }, [timeframe, clearManualDomains]);
 
   const lastReportedViewportRef = useRef('');
   useEffect(() => {
@@ -1751,9 +1796,12 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     return map;
   }, [paneRects]);
 
+  // Manual domains apply only while axis zoom can change them, so turning it off (or a host range) shows auto again.
+  const axisZoomLive = axisZoomOptions !== null && panEnabled;
+  const domainOverrides = axisZoomLive && Object.keys(manualDomains).length ? manualDomains : undefined;
   const paneScales = useMemo(
-    () => buildPaneScales(specForRender, paneHeights),
-    [specForRender, paneHeights],
+    () => buildPaneScales(specForRender, paneHeights, { domainOverrides }),
+    [specForRender, paneHeights, domainOverrides],
   );
 
   const times = useMemo(() => {
@@ -1860,6 +1908,62 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     lineWidth: drawingStyle?.lineWidth ?? 2,
   });
   const drawingArmed = drawing.armed;
+
+  const stripPanes = useMemo(
+    () => paneRects.map(({ pane, y, height: paneHeight }) => ({ id: pane.id, y, height: paneHeight, hideYAxis: pane.hideYAxis })),
+    [paneRects],
+  );
+  const autoDomainFor = useCallback((paneId: string): [number, number] | null => {
+    const pane = specForRender.panes.find(p => p.id === paneId);
+    if (!pane) return null;
+    return resolvePaneDomain(pane, { includeOverlaysInAutoScale: specForRender.includeOverlaysInAutoScale ?? false });
+  }, [specForRender]);
+  const totalSlots = baseTimes.length + extraRightSlots;
+  const timeDefault = !panEnabled
+    || isDefaultTimeWindow({ start: panZoom.viewportStart, end: panZoom.viewportEnd }, totalSlots, initialVisibleCount);
+  const axisZoomSurface = resolveSurfaceColors(darkMode, palette);
+  const axisZoomState = useAxisZoom({
+    // Inert while a tool is armed: the press draws.
+    options: axisZoomLive && !drawingArmed ? axisZoomOptions : null,
+    width,
+    height: resolvedHeight,
+    panes: stripPanes,
+    paneScales,
+    autoDomain: autoDomainFor,
+    manualDomains: domainOverrides ?? {},
+    setManualDomains,
+    timeWindow: { start: panZoom.viewportStart, end: panZoom.viewportEnd },
+    totalSlots,
+    timeDefault,
+    setTimeWindow: panSetViewport,
+    resetTime: panResetView,
+    colors: {
+      axis: darkMode ? axisColors?.dark ?? '#94a3b8' : axisColors?.light ?? '#475569',
+      background: axisZoomSurface.tooltipBackground,
+      border: axisZoomSurface.grid,
+      accent: '#3b82f6',
+    },
+  });
+
+  // With strips on, what is drawn above them lets a press through (it would otherwise reach the svg and pan); with
+  // them off nothing changes, so other hosts render exactly as before.
+  const axisStripsOn = axisZoomLive && !drawingArmed && width > 0;
+  const passThrough = axisStripsOn ? 'none' : undefined;
+
+  const priceManualKey = axisZoomLive ? Object.keys(manualDomains).sort().join('|') : '';
+  const lastAxisZoomReportRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!onAxisZoomChange || !axisZoomLive) return;
+    const key = `${priceManualKey}#${timeDefault}`;
+    if (key === lastAxisZoomReportRef.current) return;
+    // The first report is skipped while the view is the default one: nothing has changed yet.
+    if (lastAxisZoomReportRef.current === null && !priceManualKey && timeDefault) {
+      lastAxisZoomReportRef.current = key;
+      return;
+    }
+    lastAxisZoomReportRef.current = key;
+    onAxisZoomChange({ priceManual: priceManualKey ? priceManualKey.split('|') : [], timeDefault });
+  }, [onAxisZoomChange, axisZoomLive, priceManualKey, timeDefault]);
 
   const handlePointerMove = useCallback(
     (event: React.MouseEvent<SVGElement>) => {
@@ -2403,6 +2507,16 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     if (end > start) panSetViewport(start, end);
   }, [slotMs, panSetViewport]);
 
+  const { setPriceAuto: axisSetPriceAuto } = axisZoomState;
+  const resetChart = useCallback(() => {
+    clearManualDomains();
+    if (panEnabled) panResetView();
+  }, [clearManualDomains, panEnabled, panResetView]);
+  const setPriceAuto = useCallback((paneId?: string) => {
+    if (paneId === undefined) clearManualDomains();
+    else axisSetPriceAuto(paneId);
+  }, [clearManualDomains, axisSetPriceAuto]);
+
   useImperativeHandle(ref, () => ({
     setSpec,
     addPane,
@@ -2421,9 +2535,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     panToEnd: handlePanToEnd,
     getVisibleTimeRange,
     setVisibleTimeRange,
+    resetChart,
+    setPriceAuto,
   }), [
     getVisibleTimeRange,
     setVisibleTimeRange,
+    resetChart,
+    setPriceAuto,
     setSpec,
     addPane,
     removePane,
@@ -2584,6 +2702,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                   {renderSeries(series, scale, xScale, width, darkMode, animationState)}
                 </React.Fragment>
               ))}
+              {/* Axis zoom strips: above the series, below the annotations, so annotation handles win. */}
+              {axisZoomState.renderPaneStrips(pane.id, y, paneIndex === paneRects.length - 1)}
               {/* Annotation Layer - render on price pane only */}
               {pane.id === 'price' && annotations.length > 0 && (
                 <AnnotationLayer
@@ -2609,6 +2729,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
               )}
               {hoverInfo && hoverInfo.lineVisible !== false && Number.isFinite(hoverInfo.y ?? NaN) && (
                 <line
+                  pointerEvents={passThrough}
                   x1={0}
                   x2={width}
                   y1={hoverInfo.y as number}
@@ -2619,7 +2740,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 />
               )}
               {!pane.hideYAxis && (
-                <g className="dwlf-y-axis" transform={`translate(${width - 40}, 0)`}>
+                <g className="dwlf-y-axis" transform={`translate(${width - 40}, 0)`} pointerEvents={passThrough}>
                   {placeYTickLabels(
                     ticks.map(tick => ({ tick, y: scale.scale(tick) })),
                     paneHeight,
@@ -2641,7 +2762,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 </g>
               )}
               {pane.title && (
-                <text x={12} y={14} fill={textColor} fontSize={12} fontWeight={600}>
+                <text x={12} y={14} fill={textColor} fontSize={12} fontWeight={600} pointerEvents={passThrough}>
                   {pane.title}
                 </text>
               )}
@@ -2650,7 +2771,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         })}
         {drawing.preview}
         {hover && (
-          <g className="dwlf-crosshair">
+          <g className="dwlf-crosshair" pointerEvents={passThrough}>
             <line
               x1={hover.x}
               x2={hover.x}
@@ -2747,6 +2868,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
               );
             })}
         </g>
+        {axisZoomState.controls}
       </svg>
       {hover && showPaneTooltips && paneRects.map(({ pane, y, height: paneHeight }) => {
         const info = hover.perPane[pane.id];

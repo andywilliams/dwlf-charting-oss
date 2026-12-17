@@ -229,6 +229,11 @@ export const createPaneScale = (
 
 export type BuildPaneScalesOptions = {
   includeOverlaysInAutoScale?: boolean;
+  /**
+   * A domain per pane id that replaces the pane's own (auto or fixed) one: the reader's manual price scale from an
+   * axis drag. A pane with none, or with a non-finite one, resolves as usual.
+   */
+  domainOverrides?: Record<string, [number, number]>;
 };
 
 export const buildPaneScales = (
@@ -242,8 +247,10 @@ export const buildPaneScales = (
   const result: Record<string, PaneComputedScale> = {};
   spec.panes.forEach(pane => {
     const height = paneHeights[pane.id] ?? 0;
+    const override = options.domainOverrides?.[pane.id];
+    const usable = override && isFiniteNumber(override[0]) && isFiniteNumber(override[1]) && override[1] > override[0];
     result[pane.id] = createPaneScale(
-      resolvePaneDomain(pane, { includeOverlaysInAutoScale }),
+      usable ? override : resolvePaneDomain(pane, { includeOverlaysInAutoScale }),
       height,
       wantsLog(pane) ? 'log' : 'linear',
     );

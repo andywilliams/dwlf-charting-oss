@@ -217,6 +217,8 @@ trendline or channel prices against a log view.
 | `spec` | `ChartSpec` | — | Chart specification (panes, series, guides) |
 | `darkMode` | `boolean` | `true` | Dark/light theme |
 | `enablePanZoom` | `boolean` | `false` | Enable scroll-to-zoom and drag-to-pan |
+| `axisZoom` | `boolean \| { price?, time?, controls? }` | `false` | TradingView-style drag on the price and time axes, with reset (see [Axis drag zoom](#axis-drag-zoom)); needs `enablePanZoom` |
+| `onAxisZoomChange` | `({ priceManual, timeDefault }) => void` | — | Axis zoom left (or returned to) the default view |
 | `timeframe` | `string` | `'daily'` | Affects X-axis date formatting (`'daily'`, `'weekly'`, `'4h'`, `'1h'`) |
 | `initialVisibleCount` | `number` | — | Number of candles visible initially (controls default zoom) |
 | `extraRightSlots` | `number` | — | Extra padding on the right edge |
@@ -270,6 +272,22 @@ Use `initialVisibleCount` to control how many candles are visible on first rende
 ```tsx
 <DWLFChart spec={spec} enablePanZoom={true} initialVisibleCount={100} />
 ```
+
+## Axis drag zoom
+
+`axisZoom` adds TradingView-style axis dragging on top of pan/zoom. It is **off by default**, so hosts that don't ask for it are unchanged.
+
+```tsx
+<DWLFChart spec={spec} enablePanZoom axisZoom />
+```
+
+- **Price axis** (the right edge of each pane that shows prices): drag up to stretch prices, down to squeeze them, about the middle of the axis. The pane leaves auto-scale and holds that range (new bars may run off it) until reset. A log pane stretches in decades.
+- **Time axis** (the foot of the chart): drag right to zoom in, left to zoom out. The latest bar stays where it is; the limits are the wheel's.
+- **Reset**: double-click (or double-tap) an axis to reset it. The corner where the axes meet holds **A** (lit while any pane is manual; click for auto prices) and **⟲** (shown once the view has changed; resets prices and time). From code: `ref.current.resetChart()`, or `ref.current.setPriceAuto(paneId?)`.
+- A new series, a new `timeframe` or a host `visibleRange` returns prices to auto. Time keeps whatever window the host or the series carry gives it.
+- `{ price, time, controls }` turns parts off, e.g. `axisZoom={{ controls: false }}` for a host with its own reset button. `onAxisZoomChange` reports `{ priceManual: paneIds[], timeDefault }` when that changes.
+
+The axes are strips of the plot (64px at the right, 22px at the foot; larger on touch screens), so with `axisZoom` on a press there starts an axis drag, not a pan or a canvas click. While a drawing tool is armed the strips do nothing.
 
 ## Right-Side Buffer
 
