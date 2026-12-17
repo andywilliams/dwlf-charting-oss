@@ -1909,6 +1909,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   });
   const drawingArmed = drawing.armed;
 
+  const clearHover = useCallback(() => setHoverState(current => (current === null ? current : null)), []);
   const stripPanes = useMemo(
     () => paneRects.map(({ pane, y, height: paneHeight }) => ({ id: pane.id, y, height: paneHeight, hideYAxis: pane.hideYAxis })),
     [paneRects],
@@ -1937,9 +1938,10 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     timeDefault,
     setTimeWindow: panSetViewport,
     resetTime: panResetView,
+    onHoverAxis: clearHover,
     colors: {
       axis: darkMode ? axisColors?.dark ?? '#94a3b8' : axisColors?.light ?? '#475569',
-      background: axisZoomSurface.tooltipBackground,
+      background: axisZoomSurface.background,
       border: axisZoomSurface.grid,
       accent: '#3b82f6',
     },

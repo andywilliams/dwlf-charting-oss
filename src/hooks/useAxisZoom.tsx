@@ -60,6 +60,8 @@ export interface UseAxisZoomInput {
   timeDefault: boolean;
   setTimeWindow: (start: number, end: number) => void;
   resetTime: () => void;
+  /** The pointer is over an axis or the controls with no button down: the chart drops its crosshair there. */
+  onHoverAxis?: () => void;
   colors: { axis: string; background: string; border: string; accent: string };
 }
 
@@ -225,7 +227,16 @@ export function useAxisZoom(input: UseAxisZoomInput) {
     }
   }, [flush]);
 
+  // Hovering an axis hides the crosshair (its labels would sit over the controls). A plot pan that strays over an
+  // axis (a button down) still reaches the chart, so the pan carries on.
+  const onMouseMove = (event: React.MouseEvent<SVGElement>) => {
+    if (event.buttons !== 0) return;
+    event.stopPropagation();
+    latest.current.onHoverAxis?.();
+  };
+
   const stripProps = (strip: AxisStrip) => ({
+    onMouseMove,
     onPointerDown: (event: React.PointerEvent<SVGElement>) => onPointerDown(strip, event),
     onPointerMove,
     onPointerUp: onPointerEnd,
@@ -270,13 +281,14 @@ export function useAxisZoom(input: UseAxisZoomInput) {
       onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }}
       onMouseDown={stop}
       onMouseUp={stop}
+      onMouseMove={onMouseMove}
       onDoubleClick={stop}
       onClick={(event) => { event.stopPropagation(); onPress(); }}
     >
       <title>{title}</title>
       <rect x={x} y={corner!.y + 2} width={22} height={corner!.height - 4} rx={4} ry={4}
         fill={lit ? colors.accent : colors.background} stroke={lit ? colors.accent : colors.border} strokeWidth={1} />
-      <text x={x + 11} y={corner!.y + corner!.height / 2 + 0.5} fontSize={11} fontWeight={600} textAnchor="middle"
+      <text x={x + 11} y={corner!.y + corner!.height / 2 + 0.5} fontSize={label === 'A' ? 11 : 14} fontWeight={600} textAnchor="middle"
         dominantBaseline="middle" fill={lit ? '#ffffff' : colors.axis} pointerEvents="none">
         {label}
       </text>
@@ -286,7 +298,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
   const controls = options?.controls && corner ? (
     <g className="dwlf-axis-zoom-controls">
       <rect x={corner.x} y={corner.y} width={corner.width} height={corner.height} fill="transparent" pointerEvents="all"
-        onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }} onMouseDown={stop} onMouseUp={stop} onClick={stop} onDoubleClick={stop} />
+        onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }} onMouseDown={stop} onMouseUp={stop} onMouseMove={onMouseMove} onClick={stop} onDoubleClick={stop} />
       {options.price && button('auto', corner.x + corner.width - 50, 'A', anyManual ? 'Auto-scale prices' : 'Prices auto-scale', anyManual, () => setPriceAuto())}
       {(anyManual || !input.timeDefault) && button('reset', corner.x + corner.width - 26, '⟲', 'Reset chart view', false, resetAll)}
     </g>
