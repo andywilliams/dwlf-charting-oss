@@ -222,6 +222,17 @@ describe('axis drag zoom in a DOM', () => {
     expect(Math.max(...labels)).toBeLessThanOrEqual(120);
   });
 
+  it('setPriceDomain while a host range is set and bars are loading waits for pan/zoom to take over', () => {
+    const empty: ChartSpec = { panes: [{ ...pricePane, series: [{ key: 'p', type: 'ohlc', data: [] }] }, rsiPane] };
+    const range = { startTime: bars[200].t, endTime: bars[260].t };
+    const { ref, rerender } = render({ spec: empty, axisZoom: true, visibleRange: range, visibleRangeTransitionMs: 0 });
+    act(() => ref.current!.setPriceDomain('price', [110, 120]));
+    rerender({ spec: specWithRsi, axisZoom: true, visibleRange: range, visibleRangeTransitionMs: 0 });
+    expect(ref.current!.getPriceDomains()).toEqual({});
+    rerender({ spec: specWithRsi, axisZoom: true, visibleRangeTransitionMs: 0 });
+    expect(ref.current!.getPriceDomains()).toEqual({ price: [110, 120] });
+  });
+
   it('turning axisZoom off drops manual prices; setPriceDomain while off waits until it is on', () => {
     const { ref, rerender } = render({ spec: specWithRsi, axisZoom: true });
     drag(q('.dwlf-axis-zoom-strip--price'), [W - 20, 200], [W - 20, 80]);

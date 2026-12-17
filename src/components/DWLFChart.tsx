@@ -1826,7 +1826,9 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   }, [paneRects]);
 
   // Manual domains apply only while axis zoom can change them, so turning it off (or a host range) shows auto again.
-  const axisZoomLive = axisZoomOptions !== null && panEnabled;
+  // hostRangeSet as well as panEnabled: on the render a host range's first bars arrive the tween has not drawn it yet
+  // and pan/zoom looks active (as the placement above guards), which would spend a pending setPriceDomain for a frame.
+  const axisZoomLive = axisZoomOptions !== null && panEnabled && !hostRangeSet;
   // What is stored is what is drawn: leaving axis zoom (off, pan/zoom off, a host range) drops the manual domains, so
   // getPriceDomains never reports a pane drawn on auto, and turning it back on starts from auto.
   useEffect(() => {
