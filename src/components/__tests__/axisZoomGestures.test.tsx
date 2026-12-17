@@ -190,21 +190,39 @@ describe('axis drag zoom in a DOM', () => {
     expect(ref.current!.getPriceDomains()).toEqual({});
   });
 
-  it('setPriceDomain restores a saved view; null returns the pane to auto; a log pane refuses a bound <= 0', () => {
+  it('setPriceDomain restores a saved view; null returns the pane to auto; it refuses what it would not draw', () => {
     const logSpec: ChartSpec = { panes: [{ ...pricePane, yScale: { mode: 'auto', type: 'log' } }] };
     const { ref, rerender } = render({ spec: specWithRsi, axisZoom: true });
     act(() => ref.current!.setPriceDomain('price', [110, 120]));
     expect(ref.current!.getPriceDomains()).toEqual({ price: [110, 120] });
     act(() => ref.current!.setPriceDomain('price', null));
     expect(ref.current!.getPriceDomains()).toEqual({});
+    act(() => ref.current!.setPriceDomain('nope', [110, 120]));
+    expect(ref.current!.getPriceDomains()).toEqual({});
     rerender({ spec: logSpec, axisZoom: true });
+    // A log pane with a bound <= 0 would draw linear: refused, so nothing is reported and A / ⟲ stay off.
     act(() => ref.current!.setPriceDomain('price', [0, 120]));
-    // Stored, but not drawn: the log pane keeps its own axis (a <= 0 override would draw it linear).
+    expect(ref.current!.getPriceDomains()).toEqual({});
+    expect(q('.dwlf-axis-zoom-button--reset')).toBeNull();
     const labels = [...host!.querySelectorAll('.dwlf-y-axis text')].map(t => Number(t.textContent));
     expect(Math.min(...labels)).toBeGreaterThan(0);
+    act(() => ref.current!.setPriceDomain('price', [50, 500]));
+    expect(ref.current!.getPriceDomains()).toEqual({ price: [50, 500] });
   });
 
-  it('is inert without axisZoom: setPriceDomain is ignored, so what is stored is what is drawn', () => {
+  it('setPriceDomain before the bars arrive is kept and applied when they do', () => {
+    const empty: ChartSpec = { panes: [{ ...pricePane, series: [{ key: 'p', type: 'ohlc', data: [] }] }, rsiPane] };
+    const { ref, rerender } = render({ spec: empty, axisZoom: true });
+    act(() => ref.current!.setPriceDomain('price', [110, 120]));
+    expect(ref.current!.getPriceDomains()).toEqual({});
+    rerender({ spec: specWithRsi, axisZoom: true });
+    expect(ref.current!.getPriceDomains()).toEqual({ price: [110, 120] });
+    const labels = [...host!.querySelectorAll('.dwlf-y-axis')[0].querySelectorAll('text')].map(t => Number(t.textContent));
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(110);
+    expect(Math.max(...labels)).toBeLessThanOrEqual(120);
+  });
+
+  it('turning axisZoom off drops manual prices; setPriceDomain while off waits until it is on', () => {
     const { ref, rerender } = render({ spec: specWithRsi, axisZoom: true });
     drag(q('.dwlf-axis-zoom-strip--price'), [W - 20, 200], [W - 20, 80]);
     expect(Object.keys(ref.current!.getPriceDomains())).toEqual(['price']);
@@ -212,6 +230,8 @@ describe('axis drag zoom in a DOM', () => {
     expect(ref.current!.getPriceDomains()).toEqual({});
     act(() => ref.current!.setPriceDomain('price', [110, 120]));
     expect(ref.current!.getPriceDomains()).toEqual({});
+    rerender({ spec: specWithRsi, axisZoom: true });
+    expect(ref.current!.getPriceDomains()).toEqual({ price: [110, 120] });
   });
 
   it('a removed pane takes its manual domain with it', () => {

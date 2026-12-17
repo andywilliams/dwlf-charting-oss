@@ -1363,8 +1363,9 @@ export interface DwlfChartHandle {
   getPriceDomains(): Record<string, [number, number]>;
   /**
    * Puts a pane's prices on a manual domain `[min, max]`, as an axis drag would, or back to auto with null: a host can
-   * restore a saved view. Does nothing unless axis zoom is live (`axisZoom` and `enablePanZoom` on, bars shown, no
-   * `visibleRange`); a new series or timeframe returns prices to auto. A log pane needs `min > 0`.
+   * restore a saved view. Called before axis zoom is live (bars still loading, a `visibleRange` set), it is kept and
+   * applied when it is, after the new series opens. While live, a later new series or timeframe returns prices to auto,
+   * so restore after the bars are shown. Ignored for a pane id not in the spec, or a log pane with `min <= 0`.
    */
   setPriceDomain(paneId: string, domain: [number, number] | null): void;
 }
@@ -1473,6 +1474,24 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   const clearManualDomains = useCallback(() => {
     setManualDomains(current => (Object.keys(current).length ? {} : current));
   }, []);
+  // setPriceDomain calls made before axis zoom is live (bars loading, a host range), applied once it is.
+  const pendingPriceDomainsRef = useRef<Record<string, [number, number] | null> | null>(null);
+  const chartSpecRef = useRef(chartSpec);
+  chartSpecRef.current = chartSpec;
+  // One setPriceDomain call on the stored domains, held to what buildPaneScales will draw: a pane that exists, finite
+  // ordered bounds, and above zero on a log pane. Anything else leaves the state as it was.
+  const applyPriceDomain = useCallback((current: ManualDomains, paneId: string, domain: [number, number] | null): ManualDomains => {
+    if (domain === null) {
+      if (!(paneId in current)) return current;
+      const { [paneId]: _dropped, ...rest } = current;
+      return rest;
+    }
+    const pane = chartSpecRef.current.panes.find(p => p.id === paneId);
+    const [min, max] = domain;
+    if (!pane || !Number.isFinite(min) || !Number.isFinite(max) || !(max > min)) return current;
+    if (pane.yScale?.type === 'log' && !(min > 0)) return current;
+    return { ...current, [paneId]: [min, max] };
+  }, []);
   const compressEnabled = compressGaps && !fixedRangeEnabled && baseSeriesData.length > 0;
 
   const {
@@ -1560,6 +1579,18 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   // sets a range: on the render its first bars arrive the tween has not drawn it yet and pan/zoom
   // looks active, and placing then would spend a handed-over range before the hand-off.
   const hostRangeSet = visibleRange !== undefined;
+  // A host range or a new timeframe returns prices to auto (a timeframe switch keeps its time span: DWLF-427).
+  // Layout effects declared before the placement below, so in one commit they clear first and a pending
+  // setPriceDomain (applied after the placement) survives.
+  useIsomorphicLayoutEffect(() => {
+    if (hostRangeSet) clearManualDomains();
+  }, [hostRangeSet, clearManualDomains]);
+  const timeframeRef = useRef(timeframe);
+  useIsomorphicLayoutEffect(() => {
+    if (timeframeRef.current === timeframe) return;
+    timeframeRef.current = timeframe;
+    clearManualDomains();
+  }, [timeframe, clearManualDomains]);
   useIsomorphicLayoutEffect(() => {
     if (!panEnabled || hostRangeSet || baseSeriesData.length === 0) {
       panInitializedRef.current = false;
@@ -1589,16 +1620,6 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     placedWindowRef.current = placed.start === current.start && placed.end === current.end ? null : placed;
   }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
 
-  // A host range or a new timeframe returns prices to auto (a timeframe switch keeps its time span: DWLF-427).
-  useEffect(() => {
-    if (hostRangeSet) clearManualDomains();
-  }, [hostRangeSet, clearManualDomains]);
-  const timeframeRef = useRef(timeframe);
-  useEffect(() => {
-    if (timeframeRef.current === timeframe) return;
-    timeframeRef.current = timeframe;
-    clearManualDomains();
-  }, [timeframe, clearManualDomains]);
 
   const lastReportedViewportRef = useRef('');
   useEffect(() => {
@@ -1811,6 +1832,14 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   useEffect(() => {
     if (!axisZoomLive) clearManualDomains();
   }, [axisZoomLive, clearManualDomains]);
+  // Apply what setPriceDomain was given while axis zoom was not live, after the placement above has opened the series
+  // (and cleared the old domains) in the same commit.
+  useIsomorphicLayoutEffect(() => {
+    const pending = pendingPriceDomainsRef.current;
+    if (!axisZoomLive || !pending) return;
+    pendingPriceDomainsRef.current = null;
+    setManualDomains(current => Object.entries(pending).reduce((acc, [id, d]) => applyPriceDomain(acc, id, d), current));
+  }, [axisZoomLive, applyPriceDomain]);
   // A pane that goes away takes its manual domain with it (A and ⟲ would stay lit for nothing on screen, and a pane
   // added back with the same id would come back stretched).
   const paneIdsKey = chartSpec.panes.map(pane => pane.id).join('\u0000');
@@ -2566,18 +2595,14 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   axisZoomLiveRef.current = axisZoomLive;
   const getPriceDomains = useCallback(() => ({ ...manualDomainsRef.current }), []);
   const setPriceDomain = useCallback((paneId: string, domain: [number, number] | null) => {
-    // Only while axis zoom is live (on, pan/zoom on, bars shown): otherwise it would be stored but not drawn.
-    if (!axisZoomLiveRef.current) return;
-    setManualDomains((current) => {
-      if (domain === null) {
-        if (!(paneId in current)) return current;
-        const { [paneId]: _dropped, ...rest } = current;
-        return rest;
-      }
-      if (!Number.isFinite(domain[0]) || !Number.isFinite(domain[1]) || !(domain[1] > domain[0])) return current;
-      return { ...current, [paneId]: [domain[0], domain[1]] };
-    });
-  }, []);
+    // Not live yet (bars loading, a host range, axis zoom off): kept, and applied when it is, as setVisibleTimeRange
+    // keeps a range. Stored now it would be state that is not drawn.
+    if (!axisZoomLiveRef.current) {
+      pendingPriceDomainsRef.current = { ...(pendingPriceDomainsRef.current ?? {}), [paneId]: domain };
+      return;
+    }
+    setManualDomains(current => applyPriceDomain(current, paneId, domain));
+  }, [applyPriceDomain]);
 
   useImperativeHandle(ref, () => ({
     setSpec,
