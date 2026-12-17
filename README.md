@@ -282,6 +282,7 @@ Use `initialVisibleCount` to control how many candles are visible on first rende
 ```
 
 - **Price axis** (the right edge of each pane that shows prices): drag up to stretch prices, down to squeeze them, about the middle of the axis. The pane leaves auto-scale and holds that range (new bars may run off it) until reset. A log pane stretches in decades.
+- **Plot, once prices are manual**: dragging the plot moves that pane up and down as well as through time (until then a drag pans through time only, as before).
 - **Time axis** (the foot of the chart): drag right to zoom in, left to zoom out. The latest bar stays where it is; the limits are the wheel's.
 - **Reset**: double-click (or double-tap) an axis to reset it. The corner where the axes meet holds **A** (lit while any pane is manual; click for auto prices) and **⟲** (shown once the view has changed; resets prices and time). From code: `ref.current.resetChart()`, or `ref.current.setPriceAuto(paneId?)`.
 - A new series, a new `timeframe` or a host `visibleRange` returns prices to auto. Time keeps whatever window the host or the series carry gives it.

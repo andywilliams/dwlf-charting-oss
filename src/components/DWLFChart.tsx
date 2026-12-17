@@ -44,7 +44,7 @@ import {
   resolvePaneDomain,
 } from '../charting/scales';
 import { resolveAxisZoom, useAxisZoom, type AxisZoomOptions, type AxisZoomState, type ManualDomains } from '../hooks/useAxisZoom';
-import { isDefaultTimeWindow } from '../utils/axisZoom';
+import { isDefaultTimeWindow, panDomain } from '../utils/axisZoom';
 import { ALL_DRAWING_TOOLS, type DrawingTool } from '../drawing/registry';
 import type { DrawingConverter, DrawingDraft } from '../drawing/DrawingController';
 import { chartDrawingConverter, drawingSnaps, type ChartConverterInput } from '../drawing/chartConverter';
@@ -2414,22 +2414,48 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     }
   }, [panEnabled, panEnd]);
 
+  // A plot drag on a pane whose prices are manual (axis zoom) also moves it up and down, as TradingView does: with
+  // a squeezed or stretched axis the candles could not otherwise be brought back into view.
+  const plotPriceDragRef = useRef<{ paneId: string; y0: number; domain0: [number, number]; type: 'linear' | 'log'; height: number } | null>(null);
+
   const handleMouseDownForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
     // An armed tool never pans: a drag draws (pointerdown already suppresses these mouse events; this is the backstop).
     if (!panEnabled || drawingArmed || !panMouseHandlers.onMouseDown) {
       return;
     }
     panMouseHandlers.onMouseDown(event);
-  }, [panEnabled, drawingArmed, panMouseHandlers]);
+    plotPriceDragRef.current = null;
+    if (!axisZoomLive || !svgRef.current) return;
+    const pointerY = event.clientY - svgRef.current.getBoundingClientRect().top;
+    const hit = paneRects.find(rect => pointerY >= rect.y && pointerY <= rect.y + rect.height);
+    const manual = hit ? manualDomains[hit.pane.id] : undefined;
+    if (!hit || !manual) return;
+    plotPriceDragRef.current = {
+      paneId: hit.pane.id,
+      y0: event.clientY,
+      domain0: manual,
+      type: paneScales[hit.pane.id]?.type === 'log' ? 'log' : 'linear',
+      height: hit.height,
+    };
+  }, [panEnabled, drawingArmed, panMouseHandlers, axisZoomLive, paneRects, manualDomains, paneScales]);
 
   const handleMouseMoveForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
     if (!panEnabled || !panMouseHandlers.onMouseMove) {
       return;
     }
     panMouseHandlers.onMouseMove(event);
+    const drag = plotPriceDragRef.current;
+    if (!drag) return;
+    if ((event.buttons & 1) === 0) {
+      plotPriceDragRef.current = null;
+      return;
+    }
+    const domain = panDomain(drag.domain0, event.clientY - drag.y0, drag.height, drag.type);
+    setManualDomains(current => (current[drag.paneId] ? { ...current, [drag.paneId]: domain } : current));
   }, [panEnabled, panMouseHandlers]);
 
   const handleMouseUpForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
+    plotPriceDragRef.current = null;
     if (panEnabled && panMouseHandlers.onMouseUp) {
       panMouseHandlers.onMouseUp(event);
     }
@@ -2472,6 +2498,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   }, [panEnabled, drawingArmed, panMouseHandlers, onCanvasMouseUp, svgRef, width, xScale, times, getRawTimeFromValue, paneRectMap, paneScales]);
 
   const handleMouseLeaveForPan = useCallback((event: React.MouseEvent<SVGElement>) => {
+    plotPriceDragRef.current = null;
     if (!panEnabled || !panMouseHandlers.onMouseLeave) {
       return;
     }
