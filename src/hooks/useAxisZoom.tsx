@@ -14,27 +14,38 @@ import {
 
 /** Which parts of axis drag zoom are on. `true` turns them all on. */
 export interface AxisZoomOptions {
-  /** Drag the price axis (right edge of each pane) to stretch or squeeze prices; double-click it to return to auto. */
-  price?: boolean;
+  /**
+   * Drag the price axis (right edge of each pane) to stretch or squeeze prices; double-click it to return to auto.
+   * A list of pane ids limits it to those panes, e.g. to keep a 0–100 oscillator pinned.
+   */
+  price?: boolean | readonly string[];
   /** Drag the time axis (foot of the chart) to zoom time, the latest bar staying put; double-click it to reset. */
   time?: boolean;
   /** The corner buttons: A (auto price) and ⟲ (reset the whole view, shown when the view has changed). */
   controls?: boolean;
 }
 
-export type ResolvedAxisZoom = Required<AxisZoomOptions>;
+export interface ResolvedAxisZoom {
+  price: boolean | readonly string[];
+  time: boolean;
+  controls: boolean;
+}
 
 /** The prop as the chart uses it: null when off. */
 export function resolveAxisZoom(prop: boolean | AxisZoomOptions | undefined): ResolvedAxisZoom | null {
   if (!prop) return null;
   const options = prop === true ? {} : prop;
-  const resolved = { price: options.price ?? true, time: options.time ?? true, controls: options.controls ?? true };
-  return resolved.price || resolved.time || resolved.controls ? resolved : null;
+  const resolved: ResolvedAxisZoom = { price: options.price ?? true, time: options.time ?? true, controls: options.controls ?? true };
+  const anyPrice = Array.isArray(resolved.price) ? resolved.price.length > 0 : Boolean(resolved.price);
+  return anyPrice || resolved.time || resolved.controls ? resolved : null;
 }
 
-/** What `onAxisZoomChange` reports: the panes on a manual price scale, and whether time shows its default window. */
+/**
+ * What `onAxisZoomChange` reports: each pane on a manual price scale with its domain `[min, max]` (a pane on auto is
+ * absent), and whether time shows its default window.
+ */
 export interface AxisZoomState {
-  priceManual: string[];
+  priceDomains: Record<string, [number, number]>;
   timeDefault: boolean;
 }
 
@@ -60,6 +71,8 @@ export interface UseAxisZoomInput {
   timeDefault: boolean;
   setTimeWindow: (start: number, end: number) => void;
   resetTime: () => void;
+  /** Time and every pane's prices back to default (⟲). */
+  resetView: () => void;
   /** The pointer is over an axis or the controls with no button down: the chart drops its crosshair there. */
   onHoverAxis?: () => void;
   colors: { axis: string; background: string; border: string; accent: string };
@@ -128,10 +141,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
     });
   }, []);
 
-  const resetAll = useCallback(() => {
-    setPriceAuto();
-    latest.current.resetTime();
-  }, [setPriceAuto]);
+  const resetAll = useCallback(() => latest.current.resetView(), []);
 
   const resetStrip = useCallback((strip: AxisStrip) => {
     if (strip.kind === 'price') setPriceAuto(strip.paneId);
@@ -266,8 +276,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
       />
     ));
 
-  const priceManual = Object.keys(input.manualDomains);
-  const anyManual = priceManual.length > 0;
+  const anyManual = Object.keys(input.manualDomains).length > 0;
   const corner = strips.find((strip) => strip.kind === 'corner');
 
   const button = (key: string, x: number, label: string, title: string, lit: boolean, onPress: () => void) => (
@@ -299,7 +308,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
     <g className="dwlf-axis-zoom-controls">
       <rect x={corner.x} y={corner.y} width={corner.width} height={corner.height} fill="transparent" pointerEvents="all"
         onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }} onMouseDown={stop} onMouseUp={stop} onMouseMove={onMouseMove} onClick={stop} onDoubleClick={stop} />
-      {options.price && button('auto', corner.x + corner.width - 50, 'A', anyManual ? 'Auto-scale prices' : 'Prices auto-scale', anyManual, () => setPriceAuto())}
+      {(Array.isArray(options.price) ? options.price.length > 0 : options.price) && button('auto', corner.x + corner.width - 50, 'A', anyManual ? 'Auto-scale prices' : 'Prices auto-scale', anyManual, () => setPriceAuto())}
       {(anyManual || !input.timeDefault) && button('reset', corner.x + corner.width - 26, '⟲', 'Reset chart view', false, resetAll)}
     </g>
   ) : null;
@@ -308,7 +317,5 @@ export function useAxisZoom(input: UseAxisZoomInput) {
     renderPaneStrips,
     controls,
     setPriceAuto,
-    resetAll,
-    priceManual,
   };
 }

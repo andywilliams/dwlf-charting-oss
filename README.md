@@ -217,8 +217,8 @@ trendline or channel prices against a log view.
 | `spec` | `ChartSpec` | — | Chart specification (panes, series, guides) |
 | `darkMode` | `boolean` | `true` | Dark/light theme |
 | `enablePanZoom` | `boolean` | `false` | Enable scroll-to-zoom and drag-to-pan |
-| `axisZoom` | `boolean \| { price?, time?, controls? }` | `false` | TradingView-style drag on the price and time axes, with reset (see [Axis drag zoom](#axis-drag-zoom)); needs `enablePanZoom` |
-| `onAxisZoomChange` | `({ priceManual, timeDefault }) => void` | — | Axis zoom left (or returned to) the default view |
+| `axisZoom` | `boolean \| { price?: boolean \| paneIds[], time?, controls? }` | `false` | TradingView-style drag on the price and time axes, with reset (see [Axis drag zoom](#axis-drag-zoom)); needs `enablePanZoom` |
+| `onAxisZoomChange` | `({ priceDomains, timeDefault }) => void` | — | The axis-zoomed view changed (manual panes' domains; whether time is at its default) |
 | `timeframe` | `string` | `'daily'` | Affects X-axis date formatting (`'daily'`, `'weekly'`, `'4h'`, `'1h'`) |
 | `initialVisibleCount` | `number` | — | Number of candles visible initially (controls default zoom) |
 | `extraRightSlots` | `number` | — | Extra padding on the right edge |
@@ -284,11 +284,11 @@ Use `initialVisibleCount` to control how many candles are visible on first rende
 - **Price axis** (the right edge of each pane that shows prices): drag up to stretch prices, down to squeeze them, about the middle of the axis. The pane leaves auto-scale and holds that range (new bars may run off it) until reset. A log pane stretches in decades.
 - **Plot, once prices are manual**: dragging the plot moves that pane up and down as well as through time (until then a drag pans through time only, as before).
 - **Time axis** (the foot of the chart): drag right to zoom in, left to zoom out. The latest bar stays where it is; the limits are the wheel's.
-- **Reset**: double-click (or double-tap) an axis to reset it. The corner where the axes meet holds **A** (lit while any pane is manual; click for auto prices) and **⟲** (shown once the view has changed; resets prices and time). From code: `ref.current.resetChart()`, or `ref.current.setPriceAuto(paneId?)`.
+- **Reset**: double-click (or double-tap) an axis to reset it. The corner where the axes meet holds **A** (lit while any pane is manual; click for auto prices) and **⟲** (shown once the view has changed; resets prices and time). From code: `ref.current.resetView()` resets time and prices; `setPriceDomain(paneId, [min, max] | null)` and `getPriceDomains()` set and read a pane's manual prices (null is auto), so a host can save and restore the view.
 - A new series, a new `timeframe` or a host `visibleRange` returns prices to auto. Time keeps whatever window the host or the series carry gives it.
-- `{ price, time, controls }` turns parts off, e.g. `axisZoom={{ controls: false }}` for a host with its own reset button. `onAxisZoomChange` reports `{ priceManual: paneIds[], timeDefault }` when that changes.
+- `{ price, time, controls }` turns parts off, e.g. `axisZoom={{ controls: false }}` for a host with its own reset button. `price` can name panes, e.g. `axisZoom={{ price: ['price'] }}` to keep a 0–100 oscillator pinned. `onAxisZoomChange` reports `{ priceDomains: { [paneId]: [min, max] }, timeDefault }` as the view changes (at most once a frame during a drag).
 
-The axes are strips of the plot (64px at the right, 22px at the foot; larger on touch screens), so with `axisZoom` on a press there starts an axis drag, not a pan or a canvas click. While a drawing tool is armed the strips do nothing.
+The axes have no gutters: their labels are drawn over the plot, so the axis strips are bands along the plot's right edge and foot (wider on touch screens). With `axisZoom` on, a press there starts an axis drag, not a pan, a canvas click or a series click. While a drawing tool is armed the strips do nothing.
 
 ## Right-Side Buffer
 

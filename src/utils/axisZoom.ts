@@ -163,7 +163,8 @@ export interface AxisStripLayout {
   width: number;
   height: number;
   panes: StripLayoutPane[];
-  price: boolean;
+  /** Every pane that shows prices, or only the panes named. */
+  price: boolean | readonly string[];
   time: boolean;
   controls: boolean;
   coarse?: boolean;
@@ -188,7 +189,7 @@ export function axisStrips({ width, height, panes, price, time, controls, coarse
   const strips: AxisStrip[] = [];
   if (price) {
     panes.forEach((pane) => {
-      if (pane.hideYAxis) return;
+      if (pane.hideYAxis || (Array.isArray(price) && !price.includes(pane.id))) return;
       const bottom = Math.min(pane.y + pane.height, height - bottomBand);
       if (bottom - pane.y <= 0) return;
       strips.push({ kind: 'price', paneId: pane.id, x: width - priceW, y: pane.y, width: priceW, height: bottom - pane.y });

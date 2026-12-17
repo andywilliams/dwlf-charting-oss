@@ -1319,7 +1319,10 @@ export interface DWLFChartProps {
    * `visibleRange`, returns prices to auto. `true` turns on every part; an object picks them.
    */
   axisZoom?: boolean | AxisZoomOptions;
-  /** Called when axis zoom changes what is non-default: the panes on a manual price scale, and whether time shows its default window. */
+  /**
+   * Called when the axis-zoomed view changes: each manual pane's domain, and whether time shows its default window. It
+   * fires as a drag moves (at most once a frame), so a host that stores it should not re-render the chart on each call.
+   */
   onAxisZoomChange?: (state: AxisZoomState) => void;
 }
 
@@ -1345,6 +1348,7 @@ export interface DwlfChartHandle {
   enableSharedCrosshair(enabled: boolean): void;
   zoomIn(): void;
   zoomOut(): void;
+  /** Back to the default view: the latest bars, and (with `axisZoom`) every pane's prices on auto. */
   resetView(): void;
   panToStart(): void;
   panToEnd(): void;
@@ -1355,10 +1359,13 @@ export interface DwlfChartHandle {
    * it is kept and applied when pan/zoom takes over, so a host can hand the reader the window an ease ended on.
    */
   setVisibleTimeRange(range: VisibleRange): void;
-  /** Returns every pane's prices to auto-scale and time to its default window (`resetView`). */
-  resetChart(): void;
-  /** Returns one pane's prices (or, with no id, every pane's) to auto-scale after an axis drag. */
-  setPriceAuto(paneId?: string): void;
+  /** The panes on a manual price scale (from an axis drag or `setPriceDomain`) and their domains; empty when all are on auto. */
+  getPriceDomains(): Record<string, [number, number]>;
+  /**
+   * Puts a pane's prices on a manual domain `[min, max]`, as an axis drag would, or back to auto with null: a host can
+   * restore a saved view. Applies while `axisZoom` is on; a new series or timeframe returns prices to auto.
+   */
+  setPriceDomain(paneId: string, domain: [number, number] | null): void;
 }
 
 const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart(
@@ -1909,6 +1916,11 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   });
   const drawingArmed = drawing.armed;
 
+  // The default view: the latest bars, and every pane's prices on auto.
+  const resetViewAll = useCallback(() => {
+    clearManualDomains();
+    if (panEnabled) panResetView();
+  }, [clearManualDomains, panEnabled, panResetView]);
   const clearHover = useCallback(() => setHoverState(current => (current === null ? current : null)), []);
   const stripPanes = useMemo(
     () => paneRects.map(({ pane, y, height: paneHeight }) => ({ id: pane.id, y, height: paneHeight, hideYAxis: pane.hideYAxis })),
@@ -1938,6 +1950,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     timeDefault,
     setTimeWindow: panSetViewport,
     resetTime: panResetView,
+    resetView: resetViewAll,
     onHoverAxis: clearHover,
     colors: {
       axis: darkMode ? axisColors?.dark ?? '#94a3b8' : axisColors?.light ?? '#475569',
@@ -1952,20 +1965,19 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   const axisStripsOn = axisZoomLive && !drawingArmed && width > 0;
   const passThrough = axisStripsOn ? 'none' : undefined;
 
-  const priceManualKey = axisZoomLive ? Object.keys(manualDomains).sort().join('|') : '';
+  const reportedDomains = axisZoomLive ? manualDomains : null;
   const lastAxisZoomReportRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!onAxisZoomChange || !axisZoomLive) return;
-    const key = `${priceManualKey}#${timeDefault}`;
+    if (!onAxisZoomChange || !reportedDomains) return;
+    const key = JSON.stringify([reportedDomains, timeDefault]);
     if (key === lastAxisZoomReportRef.current) return;
     // The first report is skipped while the view is the default one: nothing has changed yet.
-    if (lastAxisZoomReportRef.current === null && !priceManualKey && timeDefault) {
-      lastAxisZoomReportRef.current = key;
-      return;
-    }
+    const isDefault = Object.keys(reportedDomains).length === 0 && timeDefault;
+    const first = lastAxisZoomReportRef.current === null;
     lastAxisZoomReportRef.current = key;
-    onAxisZoomChange({ priceManual: priceManualKey ? priceManualKey.split('|') : [], timeDefault });
-  }, [onAxisZoomChange, axisZoomLive, priceManualKey, timeDefault]);
+    if (first && isDefault) return;
+    onAxisZoomChange({ priceDomains: { ...reportedDomains }, timeDefault });
+  }, [onAxisZoomChange, reportedDomains, timeDefault]);
 
   const handlePointerMove = useCallback(
     (event: React.MouseEvent<SVGElement>) => {
@@ -2398,11 +2410,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     }
   }, [panEnabled, panZoomOut]);
 
-  const handleResetView = useCallback(() => {
-    if (panEnabled) {
-      panResetView();
-    }
-  }, [panEnabled, panResetView]);
+  const handleResetView = resetViewAll;
 
   const handlePanToStart = useCallback(() => {
     if (panEnabled) {
@@ -2536,15 +2544,20 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     if (end > start) panSetViewport(start, end);
   }, [slotMs, panSetViewport]);
 
-  const { setPriceAuto: axisSetPriceAuto } = axisZoomState;
-  const resetChart = useCallback(() => {
-    clearManualDomains();
-    if (panEnabled) panResetView();
-  }, [clearManualDomains, panEnabled, panResetView]);
-  const setPriceAuto = useCallback((paneId?: string) => {
-    if (paneId === undefined) clearManualDomains();
-    else axisSetPriceAuto(paneId);
-  }, [clearManualDomains, axisSetPriceAuto]);
+  const manualDomainsRef = useRef(manualDomains);
+  manualDomainsRef.current = manualDomains;
+  const getPriceDomains = useCallback(() => ({ ...manualDomainsRef.current }), []);
+  const setPriceDomain = useCallback((paneId: string, domain: [number, number] | null) => {
+    setManualDomains((current) => {
+      if (domain === null) {
+        if (!(paneId in current)) return current;
+        const { [paneId]: _dropped, ...rest } = current;
+        return rest;
+      }
+      if (!Number.isFinite(domain[0]) || !Number.isFinite(domain[1]) || !(domain[1] > domain[0])) return current;
+      return { ...current, [paneId]: [domain[0], domain[1]] };
+    });
+  }, []);
 
   useImperativeHandle(ref, () => ({
     setSpec,
@@ -2564,13 +2577,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     panToEnd: handlePanToEnd,
     getVisibleTimeRange,
     setVisibleTimeRange,
-    resetChart,
-    setPriceAuto,
+    getPriceDomains,
+    setPriceDomain,
   }), [
     getVisibleTimeRange,
     setVisibleTimeRange,
-    resetChart,
-    setPriceAuto,
+    getPriceDomains,
+    setPriceDomain,
     setSpec,
     addPane,
     removePane,

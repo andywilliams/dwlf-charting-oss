@@ -154,6 +154,10 @@ describe('axisStrips', () => {
     const strips = axisStrips({ width: 1000, height: 500, panes, price: false, time: true, controls: false, coarse: true });
     expect(strips).toEqual([{ kind: 'time', x: 0, y: 468, width: 1000, height: 32 }]);
   });
+  it('gives price strips only to the panes named', () => {
+    const strips = axisStrips({ width: 1000, height: 500, panes, price: ['price'], time: false, controls: false });
+    expect(strips.map(s => (s.kind === 'price' ? s.paneId : s.kind))).toEqual(['price']);
+  });
   it('has nothing to hit before the chart is measured', () => {
     expect(axisStrips({ width: 0, height: 500, panes, price: true, time: true, controls: true })).toEqual([]);
   });
