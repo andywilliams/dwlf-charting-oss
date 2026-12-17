@@ -12,14 +12,14 @@ describe('axisZoom is opt-in', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 17)); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it('draws exactly what it drew before when the prop is absent', () => {
+  it('treats axisZoom={false} exactly as absent (the existing snapshot pins absent against main)', () => {
     const before = renderToStaticMarkup(<DWLFChart spec={spec} enablePanZoom />);
     expect(before).not.toContain('dwlf-axis-zoom');
     // false is the same as absent.
     expect(renderToStaticMarkup(<DWLFChart spec={spec} enablePanZoom axisZoom={false} />)).toBe(before);
   });
 
-  it('changes nothing about the default view when on but untouched', () => {
+  it('renders nothing extra on the server, where the chart is never measured (DOM behaviour: axisZoomGestures.test)', () => {
     const off = renderToStaticMarkup(<DWLFChart spec={spec} enablePanZoom />);
     const on = renderToStaticMarkup(<DWLFChart spec={spec} enablePanZoom axisZoom />);
     // The server never measures the container (width 0), so there are no strips to draw; the chart is otherwise identical.

@@ -1363,7 +1363,8 @@ export interface DwlfChartHandle {
   getPriceDomains(): Record<string, [number, number]>;
   /**
    * Puts a pane's prices on a manual domain `[min, max]`, as an axis drag would, or back to auto with null: a host can
-   * restore a saved view. Applies while `axisZoom` is on; a new series or timeframe returns prices to auto.
+   * restore a saved view. Does nothing unless axis zoom is live (`axisZoom` and `enablePanZoom` on, bars shown, no
+   * `visibleRange`); a new series or timeframe returns prices to auto. A log pane needs `min > 0`.
    */
   setPriceDomain(paneId: string, domain: [number, number] | null): void;
 }
@@ -1805,6 +1806,21 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   // Manual domains apply only while axis zoom can change them, so turning it off (or a host range) shows auto again.
   const axisZoomLive = axisZoomOptions !== null && panEnabled;
+  // What is stored is what is drawn: leaving axis zoom (off, pan/zoom off, a host range) drops the manual domains, so
+  // getPriceDomains never reports a pane drawn on auto, and turning it back on starts from auto.
+  useEffect(() => {
+    if (!axisZoomLive) clearManualDomains();
+  }, [axisZoomLive, clearManualDomains]);
+  // A pane that goes away takes its manual domain with it (A and ⟲ would stay lit for nothing on screen, and a pane
+  // added back with the same id would come back stretched).
+  const paneIdsKey = chartSpec.panes.map(pane => pane.id).join('\u0000');
+  useEffect(() => {
+    const ids = new Set(paneIdsKey.split('\u0000'));
+    setManualDomains(current => {
+      const kept = Object.entries(current).filter(([id]) => ids.has(id));
+      return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept);
+    });
+  }, [paneIdsKey]);
   const domainOverrides = axisZoomLive && Object.keys(manualDomains).length ? manualDomains : undefined;
   const paneScales = useMemo(
     () => buildPaneScales(specForRender, paneHeights, { domainOverrides }),
@@ -2546,8 +2562,12 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
 
   const manualDomainsRef = useRef(manualDomains);
   manualDomainsRef.current = manualDomains;
+  const axisZoomLiveRef = useRef(axisZoomLive);
+  axisZoomLiveRef.current = axisZoomLive;
   const getPriceDomains = useCallback(() => ({ ...manualDomainsRef.current }), []);
   const setPriceDomain = useCallback((paneId: string, domain: [number, number] | null) => {
+    // Only while axis zoom is live (on, pan/zoom on, bars shown): otherwise it would be stored but not drawn.
+    if (!axisZoomLiveRef.current) return;
     setManualDomains((current) => {
       if (domain === null) {
         if (!(paneId in current)) return current;

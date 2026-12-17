@@ -248,7 +248,9 @@ export const buildPaneScales = (
   spec.panes.forEach(pane => {
     const height = paneHeights[pane.id] ?? 0;
     const override = options.domainOverrides?.[pane.id];
-    const usable = override && isFiniteNumber(override[0]) && isFiniteNumber(override[1]) && override[1] > override[0];
+    // A log pane takes only a positive override: anything else would quietly draw it linear.
+    const usable = override && isFiniteNumber(override[0]) && isFiniteNumber(override[1]) && override[1] > override[0]
+      && (!wantsLog(pane) || override[0] > 0);
     result[pane.id] = createPaneScale(
       usable ? override : resolvePaneDomain(pane, { includeOverlaysInAutoScale }),
       height,

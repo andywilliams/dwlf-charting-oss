@@ -251,8 +251,9 @@ export function useAxisZoom(input: UseAxisZoomInput) {
     onPointerMove,
     onPointerUp: onPointerEnd,
     onPointerCancel: onPointerEnd,
+    // No mouseup stop: a press that starts here suppresses its own mouse events, so any mouseup seen here ends a plot
+    // pan released over the axis, which the chart must hear or the pan sticks.
     onMouseDown: stop,
-    onMouseUp: stop,
     onClick: stop,
     onDoubleClick: stop,
   });
@@ -285,12 +286,19 @@ export function useAxisZoom(input: UseAxisZoomInput) {
       className={`dwlf-axis-zoom-button dwlf-axis-zoom-button--${key}`}
       data-active={lit ? 'true' : 'false'}
       role="button"
+      tabIndex={0}
       aria-label={title}
+      aria-pressed={key === 'auto' ? lit : undefined}
       style={{ cursor: 'pointer' }}
       onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }}
       onMouseDown={stop}
-      onMouseUp={stop}
       onMouseMove={onMouseMove}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onPress();
+      }}
       onDoubleClick={stop}
       onClick={(event) => { event.stopPropagation(); onPress(); }}
     >
@@ -307,7 +315,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
   const controls = options?.controls && corner ? (
     <g className="dwlf-axis-zoom-controls">
       <rect x={corner.x} y={corner.y} width={corner.width} height={corner.height} fill="transparent" pointerEvents="all"
-        onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }} onMouseDown={stop} onMouseUp={stop} onMouseMove={onMouseMove} onClick={stop} onDoubleClick={stop} />
+        onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }} onMouseDown={stop} onMouseMove={onMouseMove} onClick={stop} onDoubleClick={stop} />
       {(Array.isArray(options.price) ? options.price.length > 0 : options.price) && button('auto', corner.x + corner.width - 50, 'A', anyManual ? 'Auto-scale prices' : 'Prices auto-scale', anyManual, () => setPriceAuto())}
       {(anyManual || !input.timeDefault) && button('reset', corner.x + corner.width - 26, '⟲', 'Reset chart view', false, resetAll)}
     </g>
