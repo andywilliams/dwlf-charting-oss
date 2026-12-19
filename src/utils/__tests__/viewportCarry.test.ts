@@ -98,13 +98,13 @@ describe('carryViewport past the default blank slots', () => {
     const prev = times(series(0, 300));
     const next = times(series(0, 302));
     // Panned 100 slots past the last bar (70 past the default 30).
-    expect(carryViewport(prev, next, { start: 240, end: 400 }, 30, true)).toEqual({ start: 242, end: 402 });
+    expect(carryViewport(prev, next, { start: 240, end: 400 }, 30)).toEqual({ start: 242, end: 402 });
   });
 
   it('stays within the new furthest end, with bars in view, when the series shrinks', () => {
     const prev = times(series(0, 300));
     const next = times(series(0, 20));
-    const carried = carryViewport(prev, next, { start: 284, end: 444 }, 30, true);
+    const carried = carryViewport(prev, next, { start: 284, end: 444 }, 30);
     expect(carried.end - carried.start).toBe(50);
     expect(carried.end).toBeLessThanOrEqual(maxWindowEnd(20, 50, 30));
     expect(carried.start).toBeLessThan(20);

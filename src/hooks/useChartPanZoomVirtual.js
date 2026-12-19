@@ -44,7 +44,9 @@ export default function useChartPanZoomVirtual(
   initialVisibleCount = 50,
   extraSlots = 30, // configurable number of blank bars
   timeframe = 'daily',
-  farRight = false // a pan may go past the blank bars, up to maxWindowEnd (DWLF-1090)
+  // farRight: a window may end past the blank bars, up to maxWindowEnd (DWLF-1090). This hook is the one place that
+  // limit is applied: every pan, zoom and placed window comes through clampWindow.
+  { farRight = false } = {}
 ) {
 
   const DATA_MAX = data.length + extraSlots;

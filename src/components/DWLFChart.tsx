@@ -1341,7 +1341,11 @@ export interface DWLFChartProps {
   onAxisZoomChange?: (state: AxisZoomState) => void;
 }
 
-/** The reader's pan/zoom window, as `onViewportChange` reports it. Indices count real bars, then blank slots. */
+/**
+ * The reader's pan/zoom window, as `onViewportChange` reports it. Indices count real bars, then blank slots: `endIndex`
+ * is at most `barCount + extraRightSlots`, or, with axisZoom's `futurePan`, up to about 90% of the window past the last
+ * bar (`endIndex - barCount` blank slots are in view; `endTime` is then in the future).
+ */
 export interface ChartViewport extends VisibleRange {
   startIndex: number;
   endIndex: number;
@@ -1469,10 +1473,10 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     [baseSeriesData],
   );
 
-  // With axis zoom on, a pan may drag the latest bar most of the way across (TradingView); other hosts keep the
-  // default blank slots as the limit (DWLF-1090).
-  const farRightPan = resolveAxisZoom(axisZoom) !== null;
-  const panZoom = useChartPanZoomVirtual(panData, initialVisibleCount, extraRightSlots, timeframe, farRightPan);
+  // axisZoom's futurePan (on by default): a pan may drag the latest bar most of the way across (TradingView), and
+  // hovering past the last bar shows no values for ended series. Other hosts are unchanged (DWLF-1090).
+  const farRightPan = resolveAxisZoom(axisZoom)?.futurePan === true;
+  const panZoom = useChartPanZoomVirtual(panData, initialVisibleCount, extraRightSlots, timeframe, { farRight: farRightPan });
   // With no bars yet the range has nothing to show, so it is not followed (nor reported settled) until they arrive.
   const shownRange = useTweenedRange(
     baseSeriesData.length > 0 ? visibleRange : undefined,
@@ -1486,7 +1490,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   const axisZoomOptions = useMemo(
     () => resolveAxisZoom(axisZoom),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [typeof axisZoom === 'object' && axisZoom ? `${axisZoom.price}:${axisZoom.time}:${axisZoom.controls}` : axisZoom],
+    [typeof axisZoom === 'object' && axisZoom ? `${axisZoom.price}:${axisZoom.time}:${axisZoom.controls}:${axisZoom.futurePan}` : axisZoom],
   );
   const [manualDomains, setManualDomains] = useState<ManualDomains>({});
   const clearManualDomains = useCallback(() => {
@@ -1560,8 +1564,9 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   }, [panEnabled, panZoom.viewportStart, panZoom.viewportEnd, panZoom.visibleCount, indexToTime, slotMs]);
 
   const baseTimes = useMemo(() => baseSeriesData.map(point => point.t), [baseSeriesData]);
-  // The last bar's time; hovering past it is the blank future (no bars: nothing is past it).
-  const lastBarTime = baseTimes.length ? baseTimes[baseTimes.length - 1] : Infinity;
+  // The last bar's time, past which a hover is in the blank future and ended series show no value: only with
+  // axisZoom's futurePan, so other hosts are unchanged (no bars, or off: nothing is past it).
+  const lastBarTime = farRightPan && baseTimes.length ? baseTimes[baseTimes.length - 1] : Infinity;
 
   // The window the chart draws: the host's visibleRange when set, else the reader's pan/zoom, else everything.
   const activeRange = useMemo(() => {
@@ -1625,7 +1630,6 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       pending: pendingTimeRangeRef.current,
       window: current,
       extraSlots: extraRightSlots,
-      farRight: farRightPan,
       initialVisibleCount,
       slotMs,
     });
@@ -1639,7 +1643,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     if (!placedWindow) return;
     const placed = panSetViewport(placedWindow.start, placedWindow.end);
     placedWindowRef.current = placed.start === current.start && placed.end === current.end ? null : placed;
-  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, farRightPan, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
+  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
 
 
   const lastReportedViewportRef = useRef('');

@@ -23,21 +23,33 @@ export interface AxisZoomOptions {
   time?: boolean;
   /** The corner buttons: A (auto price) and ⟲ (reset the whole view, shown when the view has changed). */
   controls?: boolean;
+  /**
+   * A plot pan may drag the latest bar most of the way across, leaving blank dated space on the right (TradingView);
+   * hovering there shows no values for series that have ended. Off, a pan stops at `extraRightSlots` as without
+   * axis zoom.
+   */
+  futurePan?: boolean;
 }
 
 export interface ResolvedAxisZoom {
   price: boolean | readonly string[];
   time: boolean;
   controls: boolean;
+  futurePan: boolean;
 }
 
 /** The prop as the chart uses it: null when off. */
 export function resolveAxisZoom(prop: boolean | AxisZoomOptions | undefined): ResolvedAxisZoom | null {
   if (!prop) return null;
   const options = prop === true ? {} : prop;
-  const resolved: ResolvedAxisZoom = { price: options.price ?? true, time: options.time ?? true, controls: options.controls ?? true };
+  const resolved: ResolvedAxisZoom = {
+    price: options.price ?? true,
+    time: options.time ?? true,
+    controls: options.controls ?? true,
+    futurePan: options.futurePan ?? true,
+  };
   const anyPrice = Array.isArray(resolved.price) ? resolved.price.length > 0 : Boolean(resolved.price);
-  return anyPrice || resolved.time || resolved.controls ? resolved : null;
+  return anyPrice || resolved.time || resolved.controls || resolved.futurePan ? resolved : null;
 }
 
 /**

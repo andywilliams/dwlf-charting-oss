@@ -207,6 +207,23 @@ describe('axis drag zoom in a DOM', () => {
     expect(lastViewport(spies.viewport)!.end).toBe(444);
     rerender({ spec: specWithRsi });
     expect(lastViewport(spies.viewport)!.end).toBe(330);
+    // futurePan: false keeps axis drag with the old pan limit.
+    rerender({ spec: specWithRsi, axisZoom: { futurePan: false } });
+    for (let i = 0; i < 2; i += 1) {
+      mouse(svg(), 'mousedown', 900, 200, 1);
+      mouse(svg(), 'mousemove', 20, 200, 1);
+      mouse(svg(), 'mouseup', 20, 200);
+    }
+    expect(lastViewport(spies.viewport)!.end).toBe(330);
+    expect(host!.querySelectorAll('.dwlf-axis-zoom-strip--time').length).toBe(1);
+  });
+
+  it('without futurePan a hover in the default blank slots reads as before (the last bar)', () => {
+    render({ spec: specWithRsi });
+    const rows = () => [...host!.querySelectorAll('.dwlf-pane-tooltip__row')].map(r => r.textContent ?? '');
+    // The default view ends 30 blank slots past the last bar; the right edge is in them.
+    mouse(svg(), 'mousemove', W - 30, 200);
+    expect(rows().some(r => r.includes('O '))).toBe(true);
   });
 
   it('hovering the blank future shows its date but no last-bar values, and draws no price line', () => {
