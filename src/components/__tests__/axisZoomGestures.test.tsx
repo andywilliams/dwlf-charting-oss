@@ -176,9 +176,11 @@ describe('axis drag zoom in a DOM', () => {
     expect(host!.querySelectorAll('.dwlf-candles *').length).toBeGreaterThan(0);
     // The future is labelled on the time axis like the past.
     expect(host!.querySelectorAll('.dwlf-x-axis text').length).toBeGreaterThan(2);
-    // A time-axis zoom out keeps that far right edge.
+    // A time-axis zoom out keeps that far right edge, also zooming right out (it stops at the widest window).
     drag(q('.dwlf-axis-zoom-strip--time'), [500, H - 10], [400, H - 10]);
     expect(lastViewport(spies.viewport)!.end).toBe(444);
+    drag(q('.dwlf-axis-zoom-strip--time'), [900, H - 10], [10, H - 10]);
+    expect(lastViewport(spies.viewport)).toEqual({ start: 444 - 330, end: 444 });
     act(() => ref.current!.resetView());
     expect(lastViewport(spies.viewport)).toEqual(DEFAULT_WINDOW);
     panFarLeft();
@@ -218,6 +220,13 @@ describe('axis drag zoom in a DOM', () => {
     expect(host!.querySelectorAll('.dwlf-axis-zoom-strip--time').length).toBe(1);
   });
 
+  it('without axisZoom a pointercancel leaves the crosshair as before (mouseleave still clears it)', () => {
+    render({ spec: specWithRsi });
+    mouse(svg(), 'mousemove', 400, 200);
+    pointer(svg(), 'pointercancel', 400, 200);
+    expect(q('.dwlf-crosshair-time-label')).not.toBeNull();
+  });
+
   it('without futurePan a hover in the default blank slots reads as before (the last bar)', () => {
     render({ spec: specWithRsi });
     const rows = () => [...host!.querySelectorAll('.dwlf-pane-tooltip__row')].map(r => r.textContent ?? '');
@@ -245,6 +254,26 @@ describe('axis drag zoom in a DOM', () => {
     expect(rows().some(r => /1[34]\d/.test(r))).toBe(true);
     // Only the price pane (snapped to the projection) has a price line; RSI has ended, so none there.
     expect(host!.querySelectorAll('.dwlf-crosshair-price-label').length).toBe(1);
+  });
+
+  it('in the blank future a position that has closed shows no values, and a hidden clickable series does not fire', () => {
+    const position = { key: 'pos', type: 'position' as const, data: [{ start: bars[290].t, end: bars[296].t, entry: 120, stop: 110, target: 140 }] };
+    const onMarkerClick = vi.fn();
+    const hidden = { key: 'ev', type: 'line' as const, showInTooltip: false, onClick: onMarkerClick, data: [{ t: bars[295].t, v: 125 }] };
+    const spec: ChartSpec = { panes: [{ ...pricePane, series: [...pricePane.series, position, hidden] }] };
+    const { spies } = render({ spec, axisZoom: true });
+    for (let i = 0; i < 2; i += 1) {
+      mouse(svg(), 'mousedown', 900, 200, 1);
+      mouse(svg(), 'mousemove', 20, 200, 1);
+      mouse(svg(), 'mouseup', 20, 200);
+    }
+    const rows = () => [...host!.querySelectorAll('.dwlf-pane-tooltip__row')].map(r => r.textContent ?? '');
+    mouse(svg(), 'mousemove', 700, 200);
+    expect(rows().some(r => /Entry|Stop|Target|120/.test(r))).toBe(false);
+    expect(host!.querySelectorAll('.dwlf-crosshair-price-label').length).toBe(0);
+    mouse(svg(), 'click', 700, 200);
+    expect(onMarkerClick).not.toHaveBeenCalled();
+    expect(spies.canvasClick).toHaveBeenCalled();
   });
 
   it('a plot pan released over the time axis leaves no date label behind, and the pan carries on over it', () => {

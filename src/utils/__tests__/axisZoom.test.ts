@@ -97,21 +97,23 @@ describe('panDomain', () => {
 describe('timeDragWindow', () => {
   const window0 = { start: 200, end: 400 };
   it('keeps the right edge and scales the count', () => {
-    expect(timeDragWindow({ window0, dx: 500, plotWidth: 1000 })).toEqual({ start: 300, end: 400 });
-    expect(timeDragWindow({ window0, dx: -500, plotWidth: 1000 })).toEqual({ start: 0, end: 400 });
+    expect(timeDragWindow({ window0, dx: 500, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 300, end: 400 });
+    expect(timeDragWindow({ window0, dx: -500, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 0, end: 400 });
   });
   it('stops zooming out at the first bar without moving the right edge', () => {
-    expect(timeDragWindow({ window0, dx: -2000, plotWidth: 1000 })).toEqual({ start: 0, end: 400 });
+    expect(timeDragWindow({ window0, dx: -2000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 0, end: 400 });
   });
   it('never shows fewer than 5 bars', () => {
-    expect(timeDragWindow({ window0: { start: 380, end: 400 }, dx: 10_000, plotWidth: 1000 })).toEqual({ start: 395, end: 400 });
+    expect(timeDragWindow({ window0: { start: 380, end: 400 }, dx: 10_000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 395, end: 400 });
     // One drag stretches at most 16x: 200 bars go to 13, not to 5.
-    expect(timeDragWindow({ window0, dx: 10_000, plotWidth: 1000 })).toEqual({ start: 387, end: 400 });
+    expect(timeDragWindow({ window0, dx: 10_000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 387, end: 400 });
   });
   it('returns the press window at the press point', () => {
-    expect(timeDragWindow({ window0, dx: 0, plotWidth: 1000 })).toEqual(window0);
+    expect(timeDragWindow({ window0, dx: 0, plotWidth: 1000, maxCount: 460 })).toEqual(window0);
     // A window panned past the default blank slots keeps its right edge (DWLF-1090).
-    expect(timeDragWindow({ window0: { start: 284, end: 444 }, dx: -100, plotWidth: 1000 }).end).toBe(444);
+    expect(timeDragWindow({ window0: { start: 284, end: 444 }, dx: -100, plotWidth: 1000, maxCount: 330 }).end).toBe(444);
+    // Zooming far out from there stops at the widest window, still ending where it did (a zoom, not a pan).
+    expect(timeDragWindow({ window0: { start: 284, end: 444 }, dx: -2000, plotWidth: 1000, maxCount: 330 })).toEqual({ start: 114, end: 444 });
   });
 });
 

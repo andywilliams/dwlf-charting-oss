@@ -49,7 +49,8 @@ export function resolveAxisZoom(prop: boolean | AxisZoomOptions | undefined): Re
     futurePan: options.futurePan ?? true,
   };
   const anyPrice = Array.isArray(resolved.price) ? resolved.price.length > 0 : Boolean(resolved.price);
-  return anyPrice || resolved.time || resolved.controls || resolved.futurePan ? resolved : null;
+  // futurePan rides along with the axis parts; with all of those off, axis zoom is off (as before futurePan).
+  return anyPrice || resolved.time || resolved.controls ? resolved : null;
 }
 
 /**
@@ -65,7 +66,7 @@ export type ManualDomains = Record<string, Domain>;
 
 type Drag =
   | { kind: 'price'; pointerId: number; paneId: string; start: number; moved: boolean; domain0: Domain; autoDomain: Domain; type: 'linear' | 'log'; paneHeight: number }
-  | { kind: 'time'; pointerId: number; start: number; moved: boolean; window0: { start: number; end: number }; plotWidth: number };
+  | { kind: 'time'; pointerId: number; start: number; moved: boolean; window0: { start: number; end: number }; plotWidth: number; maxCount: number };
 
 export interface UseAxisZoomInput {
   options: ResolvedAxisZoom | null;
@@ -78,6 +79,8 @@ export interface UseAxisZoomInput {
   manualDomains: ManualDomains;
   setManualDomains: React.Dispatch<React.SetStateAction<ManualDomains>>;
   timeWindow: { start: number; end: number };
+  /** The widest the time window can be: bars plus the default blank slots. */
+  maxTimeCount: number;
   timeDefault: boolean;
   setTimeWindow: (start: number, end: number) => void;
   resetTime: () => void;
@@ -201,6 +204,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
         moved: false,
         window0: { ...current.timeWindow },
         plotWidth: current.width,
+        maxCount: current.maxTimeCount,
       };
     }
     dragRef.current = drag;
@@ -227,7 +231,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
       const domain = priceDragDomain({ domain0: drag.domain0, autoDomain: drag.autoDomain, type: drag.type, dy: travel, paneHeight: drag.paneHeight });
       schedule(() => latest.current.setManualDomains((current) => ({ ...current, [drag.paneId]: domain })));
     } else {
-      const next = timeDragWindow({ window0: drag.window0, dx: travel, plotWidth: drag.plotWidth });
+      const next = timeDragWindow({ window0: drag.window0, dx: travel, plotWidth: drag.plotWidth, maxCount: drag.maxCount });
       schedule(() => latest.current.setTimeWindow(next.start, next.end));
     }
   }, [schedule]);

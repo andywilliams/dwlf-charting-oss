@@ -994,13 +994,25 @@ const renderSeries = (
  * there (a projection) still shows them.
  */
 const seriesHoverAt = (series: SeriesSpec, time: number, pastLastBar: boolean): HoverSeries => {
-  if (pastLastBar && Array.isArray(series.data) && series.data.length > 0) {
-    const lastT = (series.data[series.data.length - 1] as { t?: number })?.t;
-    if (Number.isFinite(lastT) && (lastT as number) < time) {
-      return { key: series.key, color: series.style?.color ?? series.color, value: null, display: '—', raw: null };
-    }
+  if (pastLastBar && Array.isArray(series.data) && seriesEndTime(series.data) < time) {
+    return { key: series.key, color: series.style?.color ?? series.color, value: null, display: '—', raw: null };
   }
   return computeSeriesHover(series, time);
+};
+
+/**
+ * When a series' data ends: its latest point (`t`), or a position's box `end` (no `end`: its `start`, as the range
+ * filter reads it). Data with no times at all is treated as never ending, so it shows as before.
+ */
+const seriesEndTime = (data: unknown[]): number => {
+  let latest = -Infinity;
+  for (const datum of data) {
+    const d = datum as { t?: number; start?: number; end?: number } | null;
+    if (!d) continue;
+    const at = Number.isFinite(d.t) ? d.t! : Number.isFinite(d.end) ? d.end! : Number.isFinite(d.start) ? d.start! : NaN;
+    if (Number.isFinite(at)) latest = Math.max(latest, at);
+  }
+  return latest === -Infinity ? Infinity : latest;
 };
 
 const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
@@ -2018,6 +2030,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     manualDomains: domainOverrides ?? {},
     setManualDomains,
     timeWindow: { start: panZoom.viewportStart, end: panZoom.viewportEnd },
+    maxTimeCount: totalSlots,
     timeDefault,
     setTimeWindow: panSetViewport,
     resetTime: panResetView,
@@ -2289,7 +2302,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           if (existing) {
             return existing;
           }
-          const computed = computeSeriesHover(seriesSpec, time);
+          const computed = seriesHoverAt(seriesSpec, time, time > lastBarTime);
           hoverByKey.set(seriesSpec.key, computed);
           return computed;
         });
@@ -2731,10 +2744,11 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         onPointerUp={drawing.handlers.onPointerUp}
         onPointerCancel={(event) => {
           drawing.handlers.onPointerCancel(event);
-          // A cancelled pointer (a touch taken by the browser, the window losing it) leaves no crosshair behind.
-          clearHover();
+          // With axis zoom, a cancelled pointer (a touch taken by the browser, the window losing it) leaves no
+          // crosshair behind. Other hosts are unchanged.
+          if (axisZoomOptions) clearHover();
         }}
-        onPointerLeave={clearHover}
+        onPointerLeave={axisZoomOptions ? clearHover : undefined}
         onMouseUp={handleMouseUpForPan}
         onMouseLeave={(event) => {
           if (panEnabled) {

@@ -116,6 +116,8 @@ export interface TimeDragInput {
   window0: { start: number; end: number };
   dx: number;
   plotWidth: number;
+  /** The widest the window can be (bars plus the default blank slots). */
+  maxCount: number;
   minBars?: number;
 }
 
@@ -124,12 +126,13 @@ export interface TimeDragInput {
  * latest bar); the count of bars scales by `timeDragFactor`, between the wheel's limits. Zooming out stops when the
  * window reaches the first bar, rather than moving the right edge.
  */
-export function timeDragWindow({ window0, dx, plotWidth, minBars = MIN_VISIBLE_BARS }: TimeDragInput): { start: number; end: number } {
+export function timeDragWindow({ window0, dx, plotWidth, maxCount, minBars = MIN_VISIBLE_BARS }: TimeDragInput): { start: number; end: number } {
   // The right edge stays put, also past the default blank slots (the pan hook clamps the window it settles on).
   const end = Math.max(0, window0.end);
   const count0 = Math.max(1, window0.end - window0.start);
   const wanted = Math.round(count0 * timeDragFactor(dx, plotWidth));
-  const count = Math.max(Math.min(minBars, end), Math.min(end, wanted));
+  // Never wider than the window can be, so the pan hook's clamp keeps the right edge rather than trimming it.
+  const count = Math.max(Math.min(minBars, end), Math.min(end, maxCount, wanted));
   return { start: end - count, end };
 }
 

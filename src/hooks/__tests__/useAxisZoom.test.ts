@@ -15,8 +15,8 @@ describe('resolveAxisZoom', () => {
     expect(resolveAxisZoom({ futurePan: false })?.futurePan).toBe(false);
   });
   it('is off when every part is off', () => {
-    expect(resolveAxisZoom({ price: [], time: false, controls: false, futurePan: false })).toBeNull();
-    // Far pan alone is still axis zoom (no strips, no corner).
-    expect(resolveAxisZoom({ price: false, time: false, controls: false })?.futurePan).toBe(true);
+    expect(resolveAxisZoom({ price: [], time: false, controls: false })).toBeNull();
+    // futurePan does not turn it on by itself: a host switching every part off still gets nothing.
+    expect(resolveAxisZoom({ price: false, time: false, controls: false, futurePan: true })).toBeNull();
   });
 });
