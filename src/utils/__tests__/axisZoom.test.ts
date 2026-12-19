@@ -97,19 +97,23 @@ describe('panDomain', () => {
 describe('timeDragWindow', () => {
   const window0 = { start: 200, end: 400 };
   it('keeps the right edge and scales the count', () => {
-    expect(timeDragWindow({ window0, dx: 500, plotWidth: 1000, total: 460 })).toEqual({ start: 300, end: 400 });
-    expect(timeDragWindow({ window0, dx: -500, plotWidth: 1000, total: 460 })).toEqual({ start: 0, end: 400 });
+    expect(timeDragWindow({ window0, dx: 500, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 300, end: 400 });
+    expect(timeDragWindow({ window0, dx: -500, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 0, end: 400 });
   });
   it('stops zooming out at the first bar without moving the right edge', () => {
-    expect(timeDragWindow({ window0, dx: -2000, plotWidth: 1000, total: 460 })).toEqual({ start: 0, end: 400 });
+    expect(timeDragWindow({ window0, dx: -2000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 0, end: 400 });
   });
   it('never shows fewer than 5 bars', () => {
-    expect(timeDragWindow({ window0: { start: 380, end: 400 }, dx: 10_000, plotWidth: 1000, total: 460 })).toEqual({ start: 395, end: 400 });
+    expect(timeDragWindow({ window0: { start: 380, end: 400 }, dx: 10_000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 395, end: 400 });
     // One drag stretches at most 16x: 200 bars go to 13, not to 5.
-    expect(timeDragWindow({ window0, dx: 10_000, plotWidth: 1000, total: 460 })).toEqual({ start: 387, end: 400 });
+    expect(timeDragWindow({ window0, dx: 10_000, plotWidth: 1000, maxCount: 460 })).toEqual({ start: 387, end: 400 });
   });
   it('returns the press window at the press point', () => {
-    expect(timeDragWindow({ window0, dx: 0, plotWidth: 1000, total: 460 })).toEqual(window0);
+    expect(timeDragWindow({ window0, dx: 0, plotWidth: 1000, maxCount: 460 })).toEqual(window0);
+    // A window panned past the default blank slots keeps its right edge (DWLF-1090).
+    expect(timeDragWindow({ window0: { start: 284, end: 444 }, dx: -100, plotWidth: 1000, maxCount: 330 }).end).toBe(444);
+    // Zooming far out from there stops at the widest window, still ending where it did (a zoom, not a pan).
+    expect(timeDragWindow({ window0: { start: 284, end: 444 }, dx: -2000, plotWidth: 1000, maxCount: 330 })).toEqual({ start: 114, end: 444 });
   });
 });
 
@@ -141,9 +145,9 @@ describe('axisStrips', () => {
     const strips = axisStrips({ width: 1000, height: 500, panes, price: true, time: true, controls: true });
     expect(strips).toEqual([
       { kind: 'price', paneId: 'price', x: 936, y: 0, width: 64, height: 300 },
-      { kind: 'price', paneId: 'rsi', x: 936, y: 316, width: 64, height: 162 },
-      { kind: 'time', x: 0, y: 478, width: 936, height: 22 },
-      { kind: 'corner', x: 936, y: 478, width: 64, height: 22 },
+      { kind: 'price', paneId: 'rsi', x: 936, y: 316, width: 64, height: 154 },
+      { kind: 'time', x: 0, y: 470, width: 936, height: 30 },
+      { kind: 'corner', x: 936, y: 470, width: 64, height: 30 },
     ]);
   });
   it('skips a pane that hides its price axis', () => {
@@ -152,7 +156,7 @@ describe('axisStrips', () => {
   });
   it('runs the time strip the full width without controls, and is larger for a coarse pointer', () => {
     const strips = axisStrips({ width: 1000, height: 500, panes, price: false, time: true, controls: false, coarse: true });
-    expect(strips).toEqual([{ kind: 'time', x: 0, y: 468, width: 1000, height: 32 }]);
+    expect(strips).toEqual([{ kind: 'time', x: 0, y: 460, width: 1000, height: 40 }]);
   });
   it('gives price strips only to the panes named', () => {
     const strips = axisStrips({ width: 1000, height: 500, panes, price: ['price'], time: false, controls: false });

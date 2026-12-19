@@ -21,8 +21,8 @@ export const MAX_SPAN_RATIO = 50;
 
 /** Strip sizes in px: the price labels sit right-aligned 40px in from the edge, the time labels in the bottom 16px. */
 export const AXIS_STRIPS = {
-  fine: { price: 64, time: 22 },
-  coarse: { price: 80, time: 32 },
+  fine: { price: 64, time: 30 },
+  coarse: { price: 80, time: 40 },
 } as const;
 
 const clampFactor = (factor: number) => Math.max(1 / MAX_DRAG_FACTOR, Math.min(MAX_DRAG_FACTOR, factor));
@@ -116,8 +116,8 @@ export interface TimeDragInput {
   window0: { start: number; end: number };
   dx: number;
   plotWidth: number;
-  /** Bars plus blank slots: the most the window can hold. */
-  total: number;
+  /** The widest the window can be (bars plus the default blank slots). */
+  maxCount: number;
   minBars?: number;
 }
 
@@ -126,11 +126,13 @@ export interface TimeDragInput {
  * latest bar); the count of bars scales by `timeDragFactor`, between the wheel's limits. Zooming out stops when the
  * window reaches the first bar, rather than moving the right edge.
  */
-export function timeDragWindow({ window0, dx, plotWidth, total, minBars = MIN_VISIBLE_BARS }: TimeDragInput): { start: number; end: number } {
-  const end = Math.max(0, Math.min(window0.end, total));
+export function timeDragWindow({ window0, dx, plotWidth, maxCount, minBars = MIN_VISIBLE_BARS }: TimeDragInput): { start: number; end: number } {
+  // The right edge stays put, also past the default blank slots (the pan hook clamps the window it settles on).
+  const end = Math.max(0, window0.end);
   const count0 = Math.max(1, window0.end - window0.start);
   const wanted = Math.round(count0 * timeDragFactor(dx, plotWidth));
-  const count = Math.max(Math.min(minBars, end), Math.min(end, wanted));
+  // Never wider than the window can be, so the pan hook's clamp keeps the right edge rather than trimming it.
+  const count = Math.max(Math.min(minBars, end), Math.min(end, maxCount, wanted));
   return { start: end - count, end };
 }
 
