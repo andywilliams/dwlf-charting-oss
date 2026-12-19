@@ -1,6 +1,7 @@
 // Main component export
 export { default as DWLFChart } from './components/DWLFChart';
 export type { DwlfChartHandle, DWLFChartProps, ChartViewport, AxisColorConfig, ChartPaletteConfig, ChartSurfaceColors } from './components/DWLFChart';
+export type { AxisZoomOptions, AxisZoomState } from './hooks/useAxisZoom';
 
 // Core chart types
 export type {
