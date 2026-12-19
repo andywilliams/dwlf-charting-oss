@@ -988,6 +988,21 @@ const renderSeries = (
   return null;
 };
 
+/**
+ * The hover for a series at `time`, past the chart's last bar (in the blank future slots, DWLF-1090): a series whose
+ * data has ended shows no value, rather than its last one against a date it never reached. A series with points out
+ * there (a projection) still shows them.
+ */
+const seriesHoverAt = (series: SeriesSpec, time: number, pastLastBar: boolean): HoverSeries => {
+  if (pastLastBar && Array.isArray(series.data) && series.data.length > 0) {
+    const lastT = (series.data[series.data.length - 1] as { t?: number })?.t;
+    if (Number.isFinite(lastT) && (lastT as number) < time) {
+      return { key: series.key, color: series.style?.color ?? series.color, value: null, display: '—', raw: null };
+    }
+  }
+  return computeSeriesHover(series, time);
+};
+
 const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
   if (!Array.isArray(series.data) || series.data.length === 0) {
     return { key: series.key, color: series.style?.color ?? series.color, value: null, display: '—', raw: null };
@@ -1454,7 +1469,10 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     [baseSeriesData],
   );
 
-  const panZoom = useChartPanZoomVirtual(panData, initialVisibleCount, extraRightSlots, timeframe);
+  // With axis zoom on, a pan may drag the latest bar most of the way across (TradingView); other hosts keep the
+  // default blank slots as the limit (DWLF-1090).
+  const farRightPan = resolveAxisZoom(axisZoom) !== null;
+  const panZoom = useChartPanZoomVirtual(panData, initialVisibleCount, extraRightSlots, timeframe, farRightPan);
   // With no bars yet the range has nothing to show, so it is not followed (nor reported settled) until they arrive.
   const shownRange = useTweenedRange(
     baseSeriesData.length > 0 ? visibleRange : undefined,
@@ -1542,6 +1560,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
   }, [panEnabled, panZoom.viewportStart, panZoom.viewportEnd, panZoom.visibleCount, indexToTime, slotMs]);
 
   const baseTimes = useMemo(() => baseSeriesData.map(point => point.t), [baseSeriesData]);
+  // The last bar's time; hovering past it is the blank future (no bars: nothing is past it).
+  const lastBarTime = baseTimes.length ? baseTimes[baseTimes.length - 1] : Infinity;
 
   // The window the chart draws: the host's visibleRange when set, else the reader's pan/zoom, else everything.
   const activeRange = useMemo(() => {
@@ -1605,6 +1625,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       pending: pendingTimeRangeRef.current,
       window: current,
       extraSlots: extraRightSlots,
+      farRight: farRightPan,
       initialVisibleCount,
       slotMs,
     });
@@ -1618,7 +1639,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     if (!placedWindow) return;
     const placed = panSetViewport(placedWindow.start, placedWindow.end);
     placedWindowRef.current = placed.start === current.start && placed.end === current.end ? null : placed;
-  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
+  }, [panEnabled, hostRangeSet, baseSeriesData, baseTimes, extraRightSlots, farRightPan, slotMs, initialVisibleCount, panSetViewport, clearManualDomains]);
 
 
   const lastReportedViewportRef = useRef('');
@@ -1993,7 +2014,6 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
     manualDomains: domainOverrides ?? {},
     setManualDomains,
     timeWindow: { start: panZoom.viewportStart, end: panZoom.viewportEnd },
-    totalSlots,
     timeDefault,
     setTimeWindow: panSetViewport,
     resetTime: panResetView,
@@ -2057,12 +2077,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         }
       }
 
+      const pastLastBar = getRawTimeFromValue(closestTime) > lastBarTime;
       const perPane: HoverState['perPane'] = {};
       specForRender.panes.forEach(pane => {
         const scale = paneScales[pane.id];
         if (!scale) return;
         const visibleSeries = pane.series.filter(item => item.showInTooltip !== false);
-        const series = visibleSeries.map(item => computeSeriesHover(item, closestTime));
+        const series = visibleSeries.map(item => seriesHoverAt(item, closestTime, pastLastBar));
         const primary = series.find(entry => Number.isFinite(entry.value ?? NaN));
         const paneRect = paneRectMap.get(pane.id);
         const isPointerPane = crosshairSnapMode === 'pointer' ? pane.id === pointerPaneId : true;
@@ -2081,7 +2102,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
         perPane[pane.id] = {
           y,
           series,
-          lineVisible: crosshairSnapMode === 'pointer' ? isPointerPane && paneRect != null : true,
+          // Snapped to a series with no value past the last bar: no price line to draw.
+          lineVisible: crosshairSnapMode === 'pointer' ? isPointerPane && paneRect != null : !pastLastBar || primary != null,
         };
       });
 
@@ -2129,6 +2151,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       specForRender,
       paneScales,
       getRawTimeFromValue,
+      lastBarTime,
       paneRectMap,
       crosshairSnapMode,
       onCanvasMouseMove,
@@ -2185,12 +2208,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           }
         }
 
+        const pastLastBar = getRawTimeFromValue(closestTime) > lastBarTime;
         perPane = {};
         specForRender.panes.forEach(pane => {
           const scale = paneScales[pane.id];
           if (!scale) return;
           const visibleSeries = pane.series.filter(item => item.showInTooltip !== false);
-          const series = visibleSeries.map(item => computeSeriesHover(item, closestTime));
+          const series = visibleSeries.map(item => seriesHoverAt(item, closestTime, pastLastBar));
           const primary = series.find(entry => Number.isFinite(entry.value ?? NaN));
           const paneRect = paneRectMap.get(pane.id);
           const isPointerPane = crosshairSnapMode === 'pointer' ? pane.id === pointerPaneId : true;
@@ -2209,7 +2233,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           perPane[pane.id] = {
             y,
             series,
-            lineVisible: crosshairSnapMode === 'pointer' ? isPointerPane && paneRect != null : true,
+            lineVisible: crosshairSnapMode === 'pointer' ? isPointerPane && paneRect != null : !pastLastBar || primary != null,
           };
         });
 
@@ -2338,6 +2362,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
       paneRectMap,
       crosshairSnapMode,
       getRawTimeFromValue,
+      lastBarTime,
       onChartCanvasClick,
       drawingArmed,
       drawing,
@@ -2689,12 +2714,23 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           if (panEnabled && !drawingArmed) {
             handleMouseMoveForPan(event);
           }
+          // Over an axis strip or the corner controls there is no crosshair, also while a plot pan passes over them
+          // with the button down (the pan carries on), so a pan released over an axis leaves no date label behind.
+          if (axisStripsOn && (event.target as Element | null)?.closest?.('.dwlf-axis-zoom-strip, .dwlf-axis-zoom-controls')) {
+            clearHover();
+            return;
+          }
           handlePointerMove(event);
         }}
         onPointerDown={drawing.handlers.onPointerDown}
         onPointerMove={drawing.handlers.onPointerMove}
         onPointerUp={drawing.handlers.onPointerUp}
-        onPointerCancel={drawing.handlers.onPointerCancel}
+        onPointerCancel={(event) => {
+          drawing.handlers.onPointerCancel(event);
+          // A cancelled pointer (a touch taken by the browser, the window losing it) leaves no crosshair behind.
+          clearHover();
+        }}
+        onPointerLeave={clearHover}
         onMouseUp={handleMouseUpForPan}
         onMouseLeave={(event) => {
           if (panEnabled) {

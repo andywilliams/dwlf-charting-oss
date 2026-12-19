@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryViewport, continuesSeries, nextPanWindow } from '../viewportCarry';
+import { carryViewport, continuesSeries, maxWindowEnd, nextPanWindow } from '../viewportCarry';
 
 const WEEK = 7 * 86_400_000;
 const t0 = Date.UTC(2020, 0, 6);
@@ -76,6 +76,38 @@ describe('carryViewport', () => {
     const next = times(series(50, 60));
     const carried = carryViewport(prev, next, { start: 0, end: 130 }, extra);
     expect(carried).toEqual({ start: 0, end: 40 });
+  });
+});
+
+describe('maxWindowEnd (DWLF-1090: pan the latest bar most of the way across)', () => {
+  it('lets a window end far enough that the bars fill only its left tenth', () => {
+    // 300 bars, 160 wide: 16 bars stay, so it may end 144 slots past the last bar.
+    expect(maxWindowEnd(300, 160, 30)).toBe(300 - 16 + 160);
+  });
+
+  it('never less than the default blank slots, and keeps at least two bars', () => {
+    expect(maxWindowEnd(300, 20, 30)).toBe(330);
+    expect(maxWindowEnd(300, 5, 0)).toBe(300 - 2 + 5);
+    // Fewer bars than that: all of them stay.
+    expect(maxWindowEnd(1, 50, 0)).toBe(50);
+  });
+});
+
+describe('carryViewport past the default blank slots', () => {
+  it('keeps the same blank space after the last bar as bars arrive', () => {
+    const prev = times(series(0, 300));
+    const next = times(series(0, 302));
+    // Panned 100 slots past the last bar (70 past the default 30).
+    expect(carryViewport(prev, next, { start: 240, end: 400 }, 30, true)).toEqual({ start: 242, end: 402 });
+  });
+
+  it('stays within the new furthest end, with bars in view, when the series shrinks', () => {
+    const prev = times(series(0, 300));
+    const next = times(series(0, 20));
+    const carried = carryViewport(prev, next, { start: 284, end: 444 }, 30, true);
+    expect(carried.end - carried.start).toBe(50);
+    expect(carried.end).toBeLessThanOrEqual(maxWindowEnd(20, 50, 30));
+    expect(carried.start).toBeLessThan(20);
   });
 });
 

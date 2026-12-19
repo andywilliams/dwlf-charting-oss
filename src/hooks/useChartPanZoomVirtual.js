@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { estimateBarDurationMs, DAY_MS } from '../utils/barDuration';
 import { barsForPixels, wheelPanStep } from '../utils/panStep';
+import { maxWindowEnd } from '../utils/viewportCarry';
 
 /**
  * Pan/Zoom hook that keeps a fixed number of blank "virtual" slots after the
@@ -42,7 +43,8 @@ export default function useChartPanZoomVirtual(
   data,
   initialVisibleCount = 50,
   extraSlots = 30, // configurable number of blank bars
-  timeframe = 'daily'
+  timeframe = 'daily',
+  farRight = false // a pan may go past the blank bars, up to maxWindowEnd (DWLF-1090)
 ) {
 
   const DATA_MAX = data.length + extraSlots;
@@ -84,13 +86,17 @@ export default function useChartPanZoomVirtual(
   const visibleCount = visibleData.length;
 
   /* ----------------------------- helpers ----------------------------- */
+  // A window is at most DATA_MAX slots wide and ends by DATA_MAX; with farRight it may end past the default blank
+  // slots, up to maxWindowEnd (the latest bar dragged most of the way across, as in TradingView: DWLF-1090).
+  // Reset returns to DATA_MAX either way.
   const clampWindow = useCallback(
     (start, count) => {
       const safeCount = Math.max(0, Math.min(count, DATA_MAX));
-      const s = Math.max(0, Math.min(start, DATA_MAX - safeCount));
+      const maxEnd = farRight ? maxWindowEnd(data.length, safeCount, extraSlots) : DATA_MAX;
+      const s = Math.max(0, Math.min(start, maxEnd - safeCount));
       return { start: s, end: s + safeCount };
     },
-    [DATA_MAX]
+    [DATA_MAX, data.length, extraSlots, farRight]
   );
 
   // Keeps the window inside the bars when they shrink (clampWindow changes with the bar count; every

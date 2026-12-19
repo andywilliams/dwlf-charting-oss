@@ -221,7 +221,7 @@ trendline or channel prices against a log view.
 | `onAxisZoomChange` | `({ priceDomains, timeDefault }) => void` | — | The axis-zoomed view changed (manual panes' domains; whether time is at its default) |
 | `timeframe` | `string` | `'daily'` | Affects X-axis date formatting (`'daily'`, `'weekly'`, `'4h'`, `'1h'`) |
 | `initialVisibleCount` | `number` | — | Number of candles visible initially (controls default zoom) |
-| `extraRightSlots` | `number` | — | Extra padding on the right edge |
+| `extraRightSlots` | `number` | — | Blank slots after the last bar in the default view; with `axisZoom` a pan can go further (see [Right-Side Buffer](#right-side-buffer)) |
 | `visibleRange` | `{ startTime: number; endTime: number }` | — | Time span (epoch ms) the x-axis shows, set by the host; replaces pan/zoom while set |
 | `visibleRangeTransitionMs` | `number` | `700` | How long a change of `visibleRange` eases for |
 | `onVisibleRangeSettled` | `(range) => void` | — | Called once the chart shows `visibleRange` |
@@ -284,6 +284,7 @@ Use `initialVisibleCount` to control how many candles are visible on first rende
 - **Price axis** (the right edge of each pane that shows prices): drag up to stretch prices, down to squeeze them, about the middle of the axis. The pane leaves auto-scale and holds that range (new bars may run off it) until reset. A log pane stretches in decades.
 - **Plot, once prices are manual**: dragging the plot moves that pane up and down as well as through time (until then a drag pans through time only, as before).
 - **Time axis** (the foot of the chart): drag right to zoom in, left to zoom out. The latest bar stays where it is; the limits are the wheel's.
+- **Plot pan into the future**: a pan can drag the latest bar most of the way across, leaving blank dated space on the right (see [Right-Side Buffer](#right-side-buffer)); double-clicking the time axis or ⟲ returns to the default.
 - **Reset**: double-click (or double-tap) an axis to reset it. The corner where the axes meet holds **A** (lit while any pane is manual; click for auto prices) and **⟲** (shown once the view has changed; resets prices and time). From code: `ref.current.resetView()` resets time and prices; `setPriceDomain(paneId, [min, max] | null)` and `getPriceDomains()` set and read a pane's manual prices (null is auto), so a host can save and restore the view.
 - A new series, a new `timeframe` or a host `visibleRange` returns prices to auto. Time keeps whatever window the host or the series carry gives it.
 - `{ price, time, controls }` turns parts off, e.g. `axisZoom={{ controls: false }}` for a host with its own reset button. `price` can name panes, e.g. `axisZoom={{ price: ['price'] }}` to keep a 0–100 oscillator pinned. `onAxisZoomChange` reports `{ priceDomains: { [paneId]: [min, max] }, timeDefault }` as the view changes (at most once a frame during a drag).
@@ -298,7 +299,7 @@ By default the chart fits data edge-to-edge. To add empty space on the right (us
 <DWLFChart spec={spec} extraRightSlots={5} />
 ```
 
-This adds 5 candle-widths of empty space to the right of the last data point.
+This adds 5 candle-widths of empty space to the right of the last data point. With `enablePanZoom` that is where the view opens, where reset returns, and how far a pan can go. With `axisZoom` on, a pan can drag the latest bar further left, as in TradingView, until bars fill only the left tenth of the view. The future is dated on the time axis, and hovering it shows its date with no values for series that have ended (a series with points out there, such as a projection, still shows them).
 
 Alternatively, you can append placeholder candles to your data with the same timestamp spacing but no visible data — the chart will render the empty space naturally.
 

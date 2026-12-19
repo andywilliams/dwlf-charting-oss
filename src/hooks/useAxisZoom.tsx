@@ -53,7 +53,7 @@ export type ManualDomains = Record<string, Domain>;
 
 type Drag =
   | { kind: 'price'; pointerId: number; paneId: string; start: number; moved: boolean; domain0: Domain; autoDomain: Domain; type: 'linear' | 'log'; paneHeight: number }
-  | { kind: 'time'; pointerId: number; start: number; moved: boolean; window0: { start: number; end: number }; plotWidth: number; total: number };
+  | { kind: 'time'; pointerId: number; start: number; moved: boolean; window0: { start: number; end: number }; plotWidth: number };
 
 export interface UseAxisZoomInput {
   options: ResolvedAxisZoom | null;
@@ -66,8 +66,6 @@ export interface UseAxisZoomInput {
   manualDomains: ManualDomains;
   setManualDomains: React.Dispatch<React.SetStateAction<ManualDomains>>;
   timeWindow: { start: number; end: number };
-  /** Bars plus blank slots. */
-  totalSlots: number;
   timeDefault: boolean;
   setTimeWindow: (start: number, end: number) => void;
   resetTime: () => void;
@@ -191,7 +189,6 @@ export function useAxisZoom(input: UseAxisZoomInput) {
         moved: false,
         window0: { ...current.timeWindow },
         plotWidth: current.width,
-        total: current.totalSlots,
       };
     }
     dragRef.current = drag;
@@ -218,7 +215,7 @@ export function useAxisZoom(input: UseAxisZoomInput) {
       const domain = priceDragDomain({ domain0: drag.domain0, autoDomain: drag.autoDomain, type: drag.type, dy: travel, paneHeight: drag.paneHeight });
       schedule(() => latest.current.setManualDomains((current) => ({ ...current, [drag.paneId]: domain })));
     } else {
-      const next = timeDragWindow({ window0: drag.window0, dx: travel, plotWidth: drag.plotWidth, total: drag.total });
+      const next = timeDragWindow({ window0: drag.window0, dx: travel, plotWidth: drag.plotWidth });
       schedule(() => latest.current.setTimeWindow(next.start, next.end));
     }
   }, [schedule]);

@@ -161,6 +161,100 @@ describe('axis drag zoom in a DOM', () => {
     expect(lastViewport(spies.viewport)).toEqual(panned);
   });
 
+  it('a plot pan drags the latest bar most of the way across, leaving blank future; ⟲ and double-click return', () => {
+    const { ref, spies } = render({ spec: specWithRsi, axisZoom: true });
+    const panFarLeft = () => {
+      for (let i = 0; i < 2; i += 1) {
+        mouse(svg(), 'mousedown', 900, 200, 1);
+        mouse(svg(), 'mousemove', 20, 200, 1);
+        mouse(svg(), 'mouseup', 20, 200);
+      }
+    };
+    panFarLeft();
+    // 300 bars, 160 wide: only the left tenth (16 bars) still shows bars; 144 blank slots after the last.
+    expect(lastViewport(spies.viewport)).toEqual({ start: 284, end: 444 });
+    expect(host!.querySelectorAll('.dwlf-candles *').length).toBeGreaterThan(0);
+    // The future is labelled on the time axis like the past.
+    expect(host!.querySelectorAll('.dwlf-x-axis text').length).toBeGreaterThan(2);
+    // A time-axis zoom out keeps that far right edge.
+    drag(q('.dwlf-axis-zoom-strip--time'), [500, H - 10], [400, H - 10]);
+    expect(lastViewport(spies.viewport)!.end).toBe(444);
+    act(() => ref.current!.resetView());
+    expect(lastViewport(spies.viewport)).toEqual(DEFAULT_WINDOW);
+    panFarLeft();
+    const strip = q('.dwlf-axis-zoom-strip--time');
+    pointer(strip, 'pointerdown', 500, H - 10);
+    pointer(strip, 'pointerup', 500, H - 10);
+    pointer(strip, 'pointerdown', 500, H - 10);
+    pointer(strip, 'pointerup', 500, H - 10);
+    expect(lastViewport(spies.viewport)).toEqual(DEFAULT_WINDOW);
+  });
+
+  it('without axisZoom a pan stops at the default blank slots, as before; turning it off pulls a far pan back', () => {
+    const { spies, rerender } = render({ spec: specWithRsi });
+    for (let i = 0; i < 2; i += 1) {
+      mouse(svg(), 'mousedown', 900, 200, 1);
+      mouse(svg(), 'mousemove', 20, 200, 1);
+      mouse(svg(), 'mouseup', 20, 200);
+    }
+    expect(lastViewport(spies.viewport)).toEqual(DEFAULT_WINDOW);
+    rerender({ spec: specWithRsi, axisZoom: true });
+    for (let i = 0; i < 2; i += 1) {
+      mouse(svg(), 'mousedown', 900, 200, 1);
+      mouse(svg(), 'mousemove', 20, 200, 1);
+      mouse(svg(), 'mouseup', 20, 200);
+    }
+    expect(lastViewport(spies.viewport)!.end).toBe(444);
+    rerender({ spec: specWithRsi });
+    expect(lastViewport(spies.viewport)!.end).toBe(330);
+  });
+
+  it('hovering the blank future shows its date but no last-bar values, and draws no price line', () => {
+    const projection = { key: 'proj', type: 'line' as const, data: [{ t: bars[299].t, v: 130 }, { t: bars[299].t + 200 * DAY, v: 150 }] };
+    const spec: ChartSpec = { panes: [{ ...pricePane, series: [...pricePane.series, projection] }, rsiPane] };
+    render({ spec, axisZoom: true });
+    for (let i = 0; i < 2; i += 1) {
+      mouse(svg(), 'mousedown', 900, 200, 1);
+      mouse(svg(), 'mousemove', 20, 200, 1);
+      mouse(svg(), 'mouseup', 20, 200);
+    }
+    const rows = () => [...host!.querySelectorAll('.dwlf-pane-tooltip__row')].map(r => r.textContent ?? '');
+    mouse(svg(), 'mousemove', 40, 200);
+    expect(rows().some(r => r.includes('O '))).toBe(true);
+    mouse(svg(), 'mousemove', 700, 200);
+    expect(q('.dwlf-crosshair-time-label')).not.toBeNull();
+    expect(rows().some(r => r.includes('O '))).toBe(false);
+    // The projection reaches out there, so it still reads.
+    expect(rows().some(r => /1[34]\d/.test(r))).toBe(true);
+    // Only the price pane (snapped to the projection) has a price line; RSI has ended, so none there.
+    expect(host!.querySelectorAll('.dwlf-crosshair-price-label').length).toBe(1);
+  });
+
+  it('a plot pan released over the time axis leaves no date label behind, and the pan carries on over it', () => {
+    const { spies } = render({ spec: specWithRsi, axisZoom: true });
+    mouse(svg(), 'mousemove', 400, 200);
+    expect(q('.dwlf-crosshair-time-label')).not.toBeNull();
+    mouse(svg(), 'mousedown', 400, 200, 1);
+    const strip = q('.dwlf-axis-zoom-strip--time');
+    mouse(strip, 'mousemove', 600, H - 10, 1);
+    expect(lastViewport(spies.viewport)!.start).toBeLessThan(DEFAULT_WINDOW.start);
+    mouse(strip, 'mouseup', 600, H - 10);
+    expect(q('.dwlf-crosshair-time-label')).toBeNull();
+    expect(q('.dwlf-crosshair')).toBeNull();
+  });
+
+  it('leaving the chart, or a cancelled pointer, clears the crosshair', () => {
+    render({ spec: specWithRsi, axisZoom: true });
+    mouse(svg(), 'mousemove', 400, 200);
+    expect(q('.dwlf-crosshair-time-label')).not.toBeNull();
+    act(() => { svg().dispatchEvent(new PointerEvent('pointerout', { bubbles: true, clientX: 400, clientY: H + 20, relatedTarget: document.body } as PointerEventInit)); });
+    expect(q('.dwlf-crosshair-time-label')).toBeNull();
+    mouse(svg(), 'mousemove', 400, 200);
+    expect(q('.dwlf-crosshair-time-label')).not.toBeNull();
+    pointer(svg(), 'pointercancel', 400, 200);
+    expect(q('.dwlf-crosshair-time-label')).toBeNull();
+  });
+
   it('once prices are manual, a plot drag also moves them vertically', () => {
     const { ref } = render({ spec: specWithRsi, axisZoom: true });
     drag(q('.dwlf-axis-zoom-strip--price'), [W - 20, 200], [W - 20, 80]);

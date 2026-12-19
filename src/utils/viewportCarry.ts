@@ -44,10 +44,27 @@ export function continuesSeries(prev: OhlcBar[], next: OhlcBar[], anchor = 0): b
   return candidates.some(i => sameBarIn(next, prev[i]));
 }
 
+/** Of a window panned into the future, the share of its width that must still show bars (DWLF-1090). */
+export const MIN_REAL_FRACTION = 0.1;
+/** ...and never fewer bars than this. */
+export const MIN_REAL_BARS = 2;
+
+/**
+ * The furthest a window of `count` slots may end, as a slot index: the default blank slots after the last bar
+ * (`extraSlots`), or, as in TradingView, far enough that the bars fill only the left `MIN_REAL_FRACTION` of it,
+ * whichever is further. So the latest bar can be dragged most of the way across, and some bars always stay in view
+ * (the auto price scale and the crosshair have something to read).
+ */
+export function maxWindowEnd(barCount: number, count: number, extraSlots: number): number {
+  const keep = Math.min(barCount, Math.max(MIN_REAL_BARS, Math.ceil(count * MIN_REAL_FRACTION)));
+  return Math.max(barCount + extraSlots, barCount - keep + count);
+}
+
 /**
  * Where a viewport goes when its series grows or is revised, so the reader keeps looking at the same
  * thing: a window that reached the right edge (the blank slots after the last bar) stays there and
- * follows new bars; any other window keeps its first bar, found by time, so bars added before it
+ * follows new bars, keeping the same blank space after the last bar when it was panned further into the
+ * future; any other window keeps its first bar, found by time, so bars added before it
  * shift the indices without moving the view. The width in bars is kept, clamped to the new series.
  */
 export function carryViewport(
@@ -55,12 +72,16 @@ export function carryViewport(
   nextTimes: number[],
   window: ViewportWindow,
   extraSlots: number,
+  farRight = false,
 ): ViewportWindow {
   const nextMax = nextTimes.length + extraSlots;
   const count = Math.max(0, Math.min(window.end - window.start, nextMax));
-  const atRightEdge = window.end >= prevTimes.length + extraSlots;
+  const prevMax = prevTimes.length + extraSlots;
   let start: number;
-  if (atRightEdge) {
+  if (window.end > prevMax) {
+    // Panned past the default blank slots: the same distance past the last bar.
+    start = window.start + (nextTimes.length - prevTimes.length);
+  } else if (window.end === prevMax) {
     start = nextMax - count;
   } else if (window.start < prevTimes.length) {
     start = lowerBound(nextTimes, t => t, prevTimes[window.start]);
@@ -68,7 +89,8 @@ export function carryViewport(
     // Starting inside the blank slots: keep the same distance past the last bar.
     start = window.start + (nextTimes.length - prevTimes.length);
   }
-  start = Math.max(0, Math.min(start, nextMax - count));
+  const maxEnd = farRight ? maxWindowEnd(nextTimes.length, count, extraSlots) : nextMax;
+  start = Math.max(0, Math.min(start, maxEnd - count));
   return { start, end: start + count };
 }
 
@@ -83,6 +105,8 @@ export interface PanPlacementInput {
   pending: VisibleRange | null;
   window: ViewportWindow;
   extraSlots: number;
+  /** A window may end past the blank slots (axis zoom's far pan); see `maxWindowEnd`. */
+  farRight?: boolean;
   initialVisibleCount: number;
   slotMs: number;
 }
@@ -93,12 +117,12 @@ export interface PanPlacementInput {
  * pending range when there is one, else on the latest bars.
  */
 export function nextPanWindow(input: PanPlacementInput): { window: ViewportWindow | null; fresh: boolean } {
-  const { prev, bars, times, initialized, pending, window, extraSlots, initialVisibleCount, slotMs } = input;
+  const { prev, bars, times, initialized, pending, window, extraSlots, farRight = false, initialVisibleCount, slotMs } = input;
   if (initialized && prev && continuesSeries(prev.bars, bars, window.start)) {
     const sameTimes = prev.times.length === times.length
       && prev.times[0] === times[0]
       && prev.times[prev.times.length - 1] === times[times.length - 1];
-    return { window: sameTimes ? null : carryViewport(prev.times, times, window, extraSlots), fresh: false };
+    return { window: sameTimes ? null : carryViewport(prev.times, times, window, extraSlots, farRight), fresh: false };
   }
   if (pending) {
     const ranged = viewportForRange(times, slotMs, pending);
