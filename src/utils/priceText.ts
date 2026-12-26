@@ -1,20 +1,24 @@
 const SMALL_PRICE_FIGURES = 4;
-/** The most decimals `toFixed` is asked for. */
-const MOST_DECIMALS = 20;
+const MOST_DECIMALS = 12;
+/** Under this a value is what floating point left of a zero, not a price. */
+const NEXT_TO_NOTHING = 1e-9;
 
 /** Decimals a price needs: two from 1 up, and below 1 enough for four significant figures. */
 const decimalsFor = (price: number): number => {
   const size = Math.abs(price);
-  if (!(size > 0 && size < 1)) return 2;
-  return Math.min(MOST_DECIMALS, SMALL_PRICE_FIGURES - 1 - Math.floor(Math.log10(size)));
+  if (!(size >= NEXT_TO_NOTHING && size < 1)) return 2;
+  return SMALL_PRICE_FIGURES - 1 - Math.floor(Math.log10(size));
 };
 
 /** One price, on its own: 101.50, 0.002165. */
 export const formatPriceLabel = (price: number): string => price.toFixed(decimalsFor(price));
 
+/** A price read off a scale, to the decimals the largest price on it is written with. */
+export const formatOnScale = (price: number, largest: number): string => price.toFixed(decimalsFor(largest));
+
 /** The height of a price range, to the decimals its prices are written with. */
 export const formatRangeLabel = (from: number, to: number): string => (
-  Math.abs(to - from).toFixed(decimalsFor(Math.max(Math.abs(from), Math.abs(to))))
+  formatOnScale(Math.abs(to - from), Math.max(Math.abs(from), Math.abs(to)))
 );
 
 /** Decimals that write every tick of an axis exactly: at least two, and all ticks alike. */

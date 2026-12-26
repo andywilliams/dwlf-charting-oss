@@ -30,7 +30,7 @@ import type {
 import type { ChartAnimationState } from '../hooks/useChartAnimations';
 import AnnotationLayer from './overlays/AnnotationLayer';
 import { estimateBarDurationMs } from '../utils/barDuration';
-import { formatPriceLabel, tickDecimals } from '../utils/priceText';
+import { formatOnScale, formatPriceLabel, tickDecimals } from '../utils/priceText';
 import { viewportForRange, type RangeInterpolation, type VisibleRange } from '../utils/visibleRange';
 import { nextPanWindow, type ViewportWindow } from '../utils/viewportCarry';
 
@@ -187,8 +187,10 @@ const formatValue = (value: number | null | undefined): string => (
   Number.isFinite(value ?? NaN) && Math.abs(value as number) < 1 ? formatPriceLabel(value as number) : formatNumber(value)
 );
 
+const largestOn = (domain: readonly number[]): number => Math.max(...domain.map(Math.abs));
+
 /** Whether a pane's whole scale is under 1, so that 2 decimals may print the same text for every tick. */
-const isSmallScale = (domain: readonly number[]): boolean => Math.max(...domain.map(Math.abs)) < 1;
+const isSmallScale = (domain: readonly number[]): boolean => largestOn(domain) < 1;
 
 /** The texts of a pane's axis ticks. */
 const tickTexts = (ticks: number[], scale: Pick<PaneComputedScale, 'type' | 'domain'>): string[] => {
@@ -198,10 +200,18 @@ const tickTexts = (ticks: number[], scale: Pick<PaneComputedScale, 'type' | 'dom
   return ticks.map(tick => tick.toFixed(decimals));
 };
 
-/** The price axis's room at the right edge: what its labels start from, wider only for texts that would not fit. */
+/** The crosshair's price text. */
+export const crosshairText = (price: number, scale: Pick<PaneComputedScale, 'type' | 'domain'>): string => {
+  if (scale.type === 'log') return formatLogPrice(price);
+  return isSmallScale(scale.domain) ? formatOnScale(price, largestOn(scale.domain)) : formatNumber(price);
+};
+
+/** The price axis's room at the right edge: wider only on a scale under 1 whose texts would not fit. */
 const Y_AXIS_ROOM = 40;
 const TICK_CHARACTER_WIDTH = 6.5;
-const yAxisRoom = (texts: string[]): number => Math.max(Y_AXIS_ROOM, ...texts.map(text => text.length * TICK_CHARACTER_WIDTH));
+const yAxisRoom = (texts: string[], domain: readonly number[]): number => (
+  isSmallScale(domain) ? Math.max(Y_AXIS_ROOM, ...texts.map(text => text.length * TICK_CHARACTER_WIDTH)) : Y_AXIS_ROOM
+);
 
 const formatTime = (value: number, formatter?: (t: number) => string) => (
   formatter ? formatter(value) : defaultTimeFormatter(new Date(value))
@@ -2906,7 +2916,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 />
               )}
               {!pane.hideYAxis && (
-                <g className="dwlf-y-axis" transform={`translate(${width - yAxisRoom(tickText)}, 0)`} pointerEvents={passThrough}>
+                <g className="dwlf-y-axis" transform={`translate(${width - yAxisRoom(tickText, scale.domain)}, 0)`} pointerEvents={passThrough}>
                   {placeYTickLabels(
                     ticks.map((tick, i) => ({ tick, text: tickText[i], y: scale.scale(tick) })),
                     paneHeight,
@@ -3003,8 +3013,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                     if (!Number.isFinite(priceAtPointer)) {
                       return null;
                     }
-                    const isSmall = scale.type !== 'log' && isSmallScale(scale.domain);
-                    const labelText = scale.type === 'log' ? formatLogPrice(priceAtPointer as number) : (isSmall ? formatPriceLabel : formatNumber)(priceAtPointer as number);
+                    const labelText = crosshairText(priceAtPointer as number, scale);
                     return (
                       <g className="dwlf-crosshair-price-label" transform={`translate(0, ${paneY})`} pointerEvents="none">
                         <rect

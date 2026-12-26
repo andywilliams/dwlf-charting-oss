@@ -67,5 +67,6 @@ describe('DWLFChart price axis', () => {
     expect(room).toBeGreaterThanOrEqual(texts[0].length * 6);
     expect(labelsOf(0.11, 0.19)).toEqual({ room: 40, texts: ['0.12', '0.14', '0.16', '0.18'] });
     expect(labelsOf(110, 190).room).toBe(40);
+    expect(labelsOf(1_100_000, 1_900_000).room).toBe(40);
   });
 });
