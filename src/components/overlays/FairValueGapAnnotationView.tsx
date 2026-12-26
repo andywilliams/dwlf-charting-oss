@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { FairValueGapAnnotation, PaneComputedScale, XScale } from '../../charting/types';
 import { LINE_STYLE_MAP, screenToTimeDelta as screenToTimeDeltaFor } from './annotationUtils';
+import { formatRangeLabel } from '../../utils/priceText';
 import { fairValueGapRect } from './zoneRects';
 import useAnnotationDrag from './useAnnotationDrag';
 import { RECT_HIT_PADDING } from './annotationConstants';
@@ -242,7 +243,7 @@ const FairValueGapAnnotationView: React.FC<FairValueGapAnnotationViewProps> = ({
           textAnchor="end"
           style={{ pointerEvents: 'none', userSelect: 'none' }}
         >
-          {(annotation.top - annotation.bottom).toFixed(2)}
+          {formatRangeLabel(annotation.bottom, annotation.top)}
         </text>
       )}
     </g>
