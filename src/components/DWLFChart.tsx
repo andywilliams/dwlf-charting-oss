@@ -208,7 +208,8 @@ export const crosshairText = (price: number, scale: Pick<PaneComputedScale, 'typ
 
 /** The price axis's room at the right edge: wider only on a scale under 1 whose texts would not fit. */
 const Y_AXIS_ROOM = 40;
-const TICK_CHARACTER_WIDTH = 6.5;
+/** At the axis's 11px, in the widest font a host is likely to use: a monospace, with a pixel or two to spare at the edge. */
+const TICK_CHARACTER_WIDTH = 7.5;
 const yAxisRoom = (texts: string[], domain: readonly number[]): number => (
   isSmallScale(domain) ? Math.max(Y_AXIS_ROOM, ...texts.map(text => text.length * TICK_CHARACTER_WIDTH)) : Y_AXIS_ROOM
 );
