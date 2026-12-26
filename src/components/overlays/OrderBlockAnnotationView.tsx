@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { OrderBlockAnnotation, PaneComputedScale, XScale } from '../../charting/types';
 import { LINE_STYLE_MAP, screenToTimeDelta as screenToTimeDeltaFor } from './annotationUtils';
+import { formatRangeLabel } from '../../utils/priceText';
 import { orderBlockRect } from './zoneRects';
 import useAnnotationDrag from './useAnnotationDrag';
 import { RECT_HIT_PADDING } from './annotationConstants';
@@ -238,7 +239,7 @@ const OrderBlockAnnotationView: React.FC<OrderBlockAnnotationViewProps> = ({
           textAnchor="end"
           style={{ pointerEvents: 'none', userSelect: 'none' }}
         >
-          {(annotation.high - annotation.low).toFixed(2)}
+          {formatRangeLabel(annotation.low, annotation.high)}
         </text>
       )}
     </g>

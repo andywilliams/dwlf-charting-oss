@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { HLineAnnotation, PaneComputedScale } from '../../charting/types';
 import { LINE_STYLE_MAP } from './annotationUtils';
+import { formatPriceLabel } from '../../utils/priceText';
 import useAnnotationDrag from './useAnnotationDrag';
 import { DRAG_HANDLE_SIZE, HANDLE_EDGE_OFFSET } from './annotationConstants';
 import { DragHandle, LineHitArea, SelectionGlow } from './primitives';
@@ -72,7 +73,7 @@ const HLineAnnotationView: React.FC<HLineAnnotationViewProps> = ({
   if (!Number.isFinite(y) || y < -20 || y > paneHeight + 20) return null;
 
   const strokeDasharray = LINE_STYLE_MAP[annotation.lineStyle] || undefined;
-  const labelText = annotation.label || (annotation.showPrice ? annotation.price.toFixed(2) : '');
+  const labelText = annotation.label || (annotation.showPrice ? formatPriceLabel(annotation.price) : '');
   const labelWidth = Math.max(50, labelText.length * 7 + 16);
 
   return (

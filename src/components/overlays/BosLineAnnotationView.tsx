@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { BosLineAnnotation, PaneComputedScale, XScale } from '../../charting/types';
 import { LINE_STYLE_MAP, findClosestIndex } from './annotationUtils';
+import { formatPriceLabel } from '../../utils/priceText';
 import { type PixelRect } from './zoneRects';
 import { bosGeometry, labelLayout, placementFor, type BosLabelPlacement } from './bosLabels';
 import useAnnotationDrag from './useAnnotationDrag';
@@ -115,7 +116,7 @@ const BosLineAnnotationView: React.FC<BosLineAnnotationViewProps> = ({
   const strokeDasharray = getLineStyle(annotation);
   const geometry = bosGeometry(annotation, { xScale, yScale, chartWidth, timeToIndex, compressedTimes });
   const { lineStartX, lineEndX, hasSegment, priceBadge, besideEndGap } = geometry;
-  const priceLabelText = annotation.price.toFixed(2);
+  const priceLabelText = formatPriceLabel(annotation.price);
   const placement = resolvedPlacement ?? placementFor(annotation, geometry, avoidRects, { width: chartWidth, height: paneHeight });
   const label = labelLayout(placement, geometry.text, y, lineStartX, lineEndX, besideEndGap);
   const typeLabelText = geometry.text;

@@ -30,6 +30,7 @@ import type {
 import type { ChartAnimationState } from '../hooks/useChartAnimations';
 import AnnotationLayer from './overlays/AnnotationLayer';
 import { estimateBarDurationMs } from '../utils/barDuration';
+import { formatPriceLabel, tickDecimals } from '../utils/priceText';
 import { viewportForRange, type RangeInterpolation, type VisibleRange } from '../utils/visibleRange';
 import { nextPanWindow, type ViewportWindow } from '../utils/viewportCarry';
 
@@ -180,6 +181,27 @@ const formatLogPrice = (value: number): string => {
   if (abs > 0 && abs < 1) return Number(value.toPrecision(4)).toString();
   return formatNumber(value);
 };
+
+/** A value under the pointer: as formatNumber, except under 1, where 2 decimals lose it. */
+const formatValue = (value: number | null | undefined): string => (
+  Number.isFinite(value ?? NaN) && Math.abs(value as number) < 1 ? formatPriceLabel(value as number) : formatNumber(value)
+);
+
+/** Whether a pane's whole scale is under 1, so that 2 decimals may print the same text for every tick. */
+const isSmallScale = (domain: readonly number[]): boolean => Math.max(...domain.map(Math.abs)) < 1;
+
+/** The texts of a pane's axis ticks. */
+const tickTexts = (ticks: number[], scale: Pick<PaneComputedScale, 'type' | 'domain'>): string[] => {
+  if (scale.type === 'log') return ticks.map(formatLogPrice);
+  if (!isSmallScale(scale.domain)) return ticks.map(formatNumber);
+  const decimals = tickDecimals(ticks);
+  return ticks.map(tick => tick.toFixed(decimals));
+};
+
+/** The price axis's room at the right edge: what its labels start from, wider only for texts that would not fit. */
+const Y_AXIS_ROOM = 40;
+const TICK_CHARACTER_WIDTH = 6.5;
+const yAxisRoom = (texts: string[]): number => Math.max(Y_AXIS_ROOM, ...texts.map(text => text.length * TICK_CHARACTER_WIDTH));
 
 const formatTime = (value: number, formatter?: (t: number) => string) => (
   formatter ? formatter(value) : defaultTimeFormatter(new Date(value))
@@ -1035,7 +1057,7 @@ const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
     }
     const display = series.tooltipFormatter
       ? series.tooltipFormatter(point)
-      : `O ${formatNumber(point.o)}  H ${formatNumber(point.h)}  L ${formatNumber(point.l)}  C ${formatNumber(point.c)}`;
+      : `O ${formatValue(point.o)}  H ${formatValue(point.h)}  L ${formatValue(point.l)}  C ${formatValue(point.c)}`;
     return { key: series.key, color: series.style?.color ?? series.color, value: point.c ?? null, display, raw: point };
   }
 
@@ -1054,8 +1076,8 @@ const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
     const display = series.tooltipFormatter
       ? series.tooltipFormatter(match ?? nearest)
       : match?.label
-        ? `${match.label} ${formatNumber(nearest.v)}`
-        : formatNumber(nearest.v);
+        ? `${match.label} ${formatValue(nearest.v)}`
+        : formatValue(nearest.v);
     const color = match?.color ?? series.style?.color;
     return { key: series.key, color, value: nearest.v ?? null, display, raw: match ?? nearest };
   }
@@ -1087,7 +1109,7 @@ const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
       ? series.tooltipFormatter(nearest)
       : isFullHeight(nearest, series.style)
         ? '—'
-        : `Entry ${formatNumber(nearest.entry)}  Stop ${formatNumber(nearest.stop)}  Target ${formatNumber(nearest.target)}`;
+        : `Entry ${formatValue(nearest.entry)}  Stop ${formatValue(nearest.stop)}  Target ${formatValue(nearest.target)}`;
 
     const color = series.style?.color ?? series.style?.riskColor ?? 'rgba(239, 68, 68, 0.8)';
 
@@ -1103,7 +1125,7 @@ const computeSeriesHover = (series: SeriesSpec, time: number): HoverSeries => {
     }
     const display = series.tooltipFormatter
       ? series.tooltipFormatter(point)
-      : formatNumber(point.v);
+      : formatValue(point.v);
     return { key: series.key, color: series.style?.color ?? series.color, value: point.v ?? null, display, raw: point };
   }
 
@@ -2762,6 +2784,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           const scale = paneScales[pane.id];
           if (!scale) return null;
           const ticks = scale.ticks ? scale.ticks(4) : d3.scaleLinear().domain(scale.domain).ticks(4);
+          const tickText = tickTexts(ticks, scale);
           const hoverInfo = hover?.perPane[pane.id];
           return (
             <g key={pane.id} transform={`translate(0, ${y})`}>
@@ -2883,13 +2906,13 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 />
               )}
               {!pane.hideYAxis && (
-                <g className="dwlf-y-axis" transform={`translate(${width - 40}, 0)`} pointerEvents={passThrough}>
+                <g className="dwlf-y-axis" transform={`translate(${width - yAxisRoom(tickText)}, 0)`} pointerEvents={passThrough}>
                   {placeYTickLabels(
-                    ticks.map(tick => ({ tick, y: scale.scale(tick) })),
+                    ticks.map((tick, i) => ({ tick, text: tickText[i], y: scale.scale(tick) })),
                     paneHeight,
                     // The time-axis labels are drawn over the foot of the last pane.
                     paneIndex === paneRects.length - 1,
-                  ).map(({ tick, y: tickY }, index) => (
+                  ).map(({ tick, text, y: tickY }, index) => (
                     <text
                       key={`${tick}-${index}`}
                       x={0}
@@ -2899,7 +2922,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                       alignmentBaseline="middle"
                       dominantBaseline="middle"
                     >
-                      {scale.type === 'log' ? formatLogPrice(tick) : formatNumber(tick)}
+                      {text}
                     </text>
                   ))}
                 </g>
@@ -2980,7 +3003,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                     if (!Number.isFinite(priceAtPointer)) {
                       return null;
                     }
-                    const labelText = scale.type === 'log' ? formatLogPrice(priceAtPointer as number) : formatNumber(priceAtPointer as number);
+                    const isSmall = scale.type !== 'log' && isSmallScale(scale.domain);
+                    const labelText = scale.type === 'log' ? formatLogPrice(priceAtPointer as number) : (isSmall ? formatPriceLabel : formatNumber)(priceAtPointer as number);
                     return (
                       <g className="dwlf-crosshair-price-label" transform={`translate(0, ${paneY})`} pointerEvents="none">
                         <rect

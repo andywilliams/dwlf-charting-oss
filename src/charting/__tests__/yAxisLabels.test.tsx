@@ -45,4 +45,27 @@ describe('DWLFChart price axis', () => {
     expect(lower).not.toContain('0.00');
     expect(lower).toContain('20.00');
   });
+
+  const labelsOf = (lowest: number, highest: number) => {
+    const data = bars.map((bar, i) => {
+      const c = lowest + ((highest - lowest) * i) / 99;
+      return { t: bar.t, o: c, h: c, l: c, c };
+    });
+    const spec: ChartSpec = { panes: [{ id: 'price', heightRatio: 1, yScale: { mode: 'auto' }, series: [{ key: 'price', type: 'ohlc', data }] }] };
+    const markup = renderToStaticMarkup(<DWLFChart spec={spec} timeframe="1d" />);
+    const [, x, axis] = markup.match(/<g class="dwlf-y-axis" transform="translate\(([\d.]+), 0\)"[^>]*>(.*?)<\/g>/)!;
+    return { room: 600 - Number(x), texts: [...axis.matchAll(/>([^<]+)<\/text>/g)].map(m => m[1]) };
+  };
+
+  it('tells the ticks of a scale far below 1 apart, all with the same decimals', () => {
+    expect(labelsOf(0.0013, 0.0028).texts).toEqual(['0.0015', '0.0020', '0.0025']);
+  });
+
+  it('gives longer texts the room they need, and leaves the axis where it was for the rest', () => {
+    const { room, texts } = labelsOf(0.00211, 0.00219);
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(room).toBeGreaterThanOrEqual(texts[0].length * 6);
+    expect(labelsOf(0.11, 0.19)).toEqual({ room: 40, texts: ['0.12', '0.14', '0.16', '0.18'] });
+    expect(labelsOf(110, 190).room).toBe(40);
+  });
 });

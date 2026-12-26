@@ -3,6 +3,7 @@ import type { AlertLineAnnotation, PaneComputedScale } from '../../charting/type
 import useAnnotationDrag from './useAnnotationDrag';
 import { LINE_STYLE_MAP, DRAG_HANDLE_SIZE, HANDLE_EDGE_OFFSET } from './annotationConstants';
 import { DragHandle, LineHitArea, SelectionGlow } from './primitives';
+import { formatPriceLabel } from '../../utils/priceText';
 
 export interface AlertLineAnnotationViewProps {
   annotation: AlertLineAnnotation;
@@ -77,7 +78,7 @@ const AlertLineAnnotationView: React.FC<AlertLineAnnotationViewProps> = ({
 
   // Visual distinction: alert lines use a different label style with bell
   const triggered = annotation.triggered;
-  const labelText = annotation.label ?? (annotation.showPrice ? annotation.price.toFixed(2) : '');
+  const labelText = annotation.label ?? (annotation.showPrice ? formatPriceLabel(annotation.price) : '');
   const bellSize = 16;
   const labelWidth = Math.max(70, (labelText.length * 7) + 16 + bellSize + 8);
 

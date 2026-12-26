@@ -3,6 +3,7 @@ import type { RectangleAnnotation, PaneComputedScale, XScale } from '../../chart
 import { findClosestTime } from '../../charting/scales';
 import useAnnotationDrag from './useAnnotationDrag';
 import { CORNER_SIZE, RECT_HIT_PADDING } from './annotationConstants';
+import { formatRangeLabel } from '../../utils/priceText';
 
 export interface RectangleAnnotationViewProps {
   annotation: RectangleAnnotation;
@@ -325,7 +326,7 @@ const RectangleAnnotationView: React.FC<RectangleAnnotationViewProps> = ({
           textAnchor="end"
           style={{ pointerEvents: 'none', userSelect: 'none' }}
         >
-          {Math.abs(annotation.price2 - annotation.price1).toFixed(2)}
+          {formatRangeLabel(annotation.price1, annotation.price2)}
         </text>
       )}
 

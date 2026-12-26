@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { CrossLineAnnotation, PaneComputedScale, XScale } from '../../charting/types';
 import { findClosestIndex, LINE_STYLE_MAP, resolveX } from './annotationUtils';
+import { formatPriceLabel } from '../../utils/priceText';
 import useAnnotationDrag from './useAnnotationDrag';
 import { HANDLE_RADIUS, HIT_AREA_WIDTH } from './annotationConstants';
 
@@ -144,7 +145,7 @@ const CrossLineAnnotationView: React.FC<CrossLineAnnotationViewProps> = ({
   const handleColor = darkMode ? '#e2e8f0' : '#1f2937';
 
   // Labels
-  const priceText = annotation.showPrice ? annotation.price.toFixed(2) : '';
+  const priceText = annotation.showPrice ? formatPriceLabel(annotation.price) : '';
   const timeText = annotation.showTime ? timeFormatter(annotation.time) : '';
   const labelText = annotation.label || '';
 

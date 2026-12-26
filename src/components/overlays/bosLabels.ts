@@ -1,5 +1,6 @@
 import type { BosLineAnnotation, PaneComputedScale, XScale } from '../../charting/types';
 import { findClosestIndex } from './annotationUtils';
+import { formatPriceLabel } from '../../utils/priceText';
 import { intersects, type PixelRect } from './zoneRects';
 
 /**
@@ -108,7 +109,7 @@ export function bosGeometry(annotation: BosLineAnnotation, ctx: BosGeometryConte
   const hasSegment = startXOpt !== null;
   const lineStartX = hasSegment ? (startXOpt as number) : breakX;
   const lineEndX = hasSegment ? breakX : ctx.chartWidth;
-  const priceLabelWidth = Math.max(50, annotation.price.toFixed(2).length * 7 + 16);
+  const priceLabelWidth = Math.max(50, formatPriceLabel(annotation.price).length * 7 + 16);
   const badgeLeft = hasSegment ? breakX + 6 : ctx.chartWidth - priceLabelWidth - 8;
   const priceBadge: PixelRect = { left: badgeLeft, right: badgeLeft + priceLabelWidth, top: y - 10, bottom: y + 10 };
   // Beside a segment's break, the label goes past the price badge when one is drawn there (measured from the badge as drawn).
