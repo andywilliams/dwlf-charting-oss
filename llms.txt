@@ -17,7 +17,7 @@ Start at https://block.dwlf.co.uk/docs/build/ ("Build your own view"). It gives 
 ## The spec
 
 - `<DWLFChart spec={spec} />`, where `spec = { panes: PaneSpec[] }`.
-- A pane: `{ id, heightRatio, yScale: { mode: 'auto' | 'fixed', min?, max?, type?: 'linear' | 'log' }, series: SeriesSpec[], guides?: [{ y, dashed?, label?, color? }] }`. Panes stack in order, sized by `heightRatio`.
+- A pane: `{ id, heightRatio, yScale: { mode: 'auto' | 'fixed', min?, max?, type?: 'linear' | 'log' }, series: SeriesSpec[], guides?: [{ y, dashed?, label?, color?, startTime?, endTime? }] }`. Guide labels that would touch are moved apart, or joined into one when their lines share a `startTime`; the lines never move. Panes stack in order, sized by `heightRatio`.
 - A series: `{ key, type, data, color?, style? }`. Times `t` are epoch milliseconds (a date `"YYYY-MM-DD"` becomes `Date.parse(date + "T00:00:00Z")`).
   - `line`, `area`, `hist`: `{ t, v }[]`.
   - `ohlc`: `{ t, o, h, l, c }[]`.

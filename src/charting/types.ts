@@ -104,6 +104,10 @@ export interface SeriesSpec {
 export interface PaneGuide {
   y: number;
   dashed?: boolean;
+  /**
+   * Drawn just above the line's start. Labels that would touch are moved apart, or joined into one when their lines
+   * share a `startTime` ("W 61.8% / 65%": words they all begin with are said once).
+   */
   label?: string;
   color?: string;
   /**

@@ -45,6 +45,7 @@ import {
 } from '../charting/scales';
 import { resolveAxisZoom, useAxisZoom, type AxisZoomOptions, type AxisZoomState, type ManualDomains } from '../hooks/useAxisZoom';
 import { isDefaultTimeWindow, panDomain } from '../utils/axisZoom';
+import { GUIDE_LABEL_FONT_PX, GUIDE_LABEL_RISE_PX, placeGuideLabels } from '../utils/guideLabels';
 import { ALL_DRAWING_TOOLS, type DrawingTool } from '../drawing/registry';
 import type { DrawingConverter, DrawingDraft } from '../drawing/DrawingController';
 import { chartDrawingConverter, drawingSnaps, type ChartConverterInput } from '../drawing/chartConverter';
@@ -1156,6 +1157,27 @@ const X_AXIS_BAND_PX = 15;
 export const placeYTickLabels = <T extends { y: number }>(ticks: T[], paneHeight: number, aboveTimeAxis: boolean): T[] => {
   const floor = paneHeight - Y_TICK_HALF_PX - (aboveTimeAxis ? X_AXIS_BAND_PX : 0);
   return ticks.filter(({ y }) => Number.isFinite(y) && y >= Y_TICK_HALF_PX && y <= floor);
+};
+
+/** The column at the right of a pane that holds its axis numbers. */
+const Y_AXIS_WIDTH_PX = 40;
+const PANE_TITLE = { x: 12, baseline: 14, fontPx: 12 };
+
+/** The guides that cross the plot, with the stretch of screen each covers: `startTime` and `endTime` cut a line short. */
+const visibleGuides = (
+  guides: PaneGuide[] | undefined, scale: { scale: (value: number) => number }, xScale: (time: number) => number, width: number,
+) => {
+  const xOf = (time: number | undefined, otherwise: number) => {
+    const x = time !== undefined && Number.isFinite(time) ? xScale(time) : NaN;
+    return Number.isFinite(x) ? x : otherwise;
+  };
+  return (guides ?? []).map((guide, index) => ({
+    guide,
+    index,
+    x1: Math.max(0, xOf(guide.startTime, 0)),
+    x2: Math.min(width, xOf(guide.endTime, width)),
+    y: scale.scale(guide.y),
+  })).filter(({ x1, x2 }) => x1 < width && x2 > 0 && x1 < x2);
 };
 
 export interface AxisColorConfig {
@@ -2763,6 +2785,17 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           if (!scale) return null;
           const ticks = scale.ticks ? scale.ticks(4) : d3.scaleLinear().domain(scale.domain).ticks(4);
           const hoverInfo = hover?.perPane[pane.id];
+          const guideLines = visibleGuides(pane.guides, scale, xScale, width);
+          // Compressed gaps give every start before the visible candles the same place, so ask the host's own spec which
+          // lines start together.
+          const hostGuides = chartSpec.panes.find(({ id }) => id === pane.id)?.guides;
+          const guideLabels = placeGuideLabels({
+            lines: guideLines.flatMap(({ guide, index, x1, x2, y: lineY }) => (
+              guide.label ? [{ index, label: guide.label, startTime: hostGuides?.[index]?.startTime, x: x1, end: x2, y: lineY }] : []
+            )),
+            right: width - (pane.hideYAxis ? 0 : Y_AXIS_WIDTH_PX),
+            title: pane.title ? { text: pane.title, ...PANE_TITLE } : undefined,
+          });
           return (
             <g key={pane.id} transform={`translate(0, ${y})`}>
               <rect x={0} y={0} width={width} height={paneHeight} fill={background} />
@@ -2796,29 +2829,10 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                   />
                 );
               })}
-              {pane.guides?.map((guide, idx) => {
-                const guideY = scale.scale(guide.y);
-                // Support partial-width guides via startTime/endTime
-                let x1 = 0;
-                let x2 = width;
-                if (guide.startTime !== undefined && Number.isFinite(guide.startTime)) {
-                  const startX = xScale(guide.startTime);
-                  if (Number.isFinite(startX)) {
-                    x1 = Math.max(0, startX);
-                  }
-                }
-                if (guide.endTime !== undefined && Number.isFinite(guide.endTime)) {
-                  const endX = xScale(guide.endTime);
-                  if (Number.isFinite(endX)) {
-                    x2 = Math.min(width, endX);
-                  }
-                }
-                // Skip if the guide is entirely outside the visible range
-                if (x1 >= width || x2 <= 0 || x1 >= x2) {
-                  return null;
-                }
+              {guideLines.map(({ guide, index, x1, x2, y: guideY }) => {
+                const label = guideLabels.get(index);
                 return (
-                  <g key={`${guide.y}-${idx}`}>
+                  <g key={`${guide.y}-${index}`}>
                     <line
                       x1={x1}
                       x2={x2}
@@ -2827,14 +2841,14 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                       stroke={guide.color ?? gridColor}
                       strokeDasharray={guide.dashed ? '4 4' : undefined}
                     />
-                    {guide.label && (
+                    {label && (
                       <text
-                        x={x1 + 12}
-                        y={guideY - 4}
+                        x={label.x}
+                        y={guideY - GUIDE_LABEL_RISE_PX}
                         fill={axisColor}
-                        fontSize={11}
+                        fontSize={GUIDE_LABEL_FONT_PX}
                       >
-                        {guide.label}
+                        {label.text}
                       </text>
                     )}
                   </g>
@@ -2883,7 +2897,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 />
               )}
               {!pane.hideYAxis && (
-                <g className="dwlf-y-axis" transform={`translate(${width - 40}, 0)`} pointerEvents={passThrough}>
+                <g className="dwlf-y-axis" transform={`translate(${width - Y_AXIS_WIDTH_PX}, 0)`} pointerEvents={passThrough}>
                   {placeYTickLabels(
                     ticks.map(tick => ({ tick, y: scale.scale(tick) })),
                     paneHeight,
@@ -2905,7 +2919,7 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
                 </g>
               )}
               {pane.title && (
-                <text x={12} y={14} fill={textColor} fontSize={12} fontWeight={600} pointerEvents={passThrough}>
+                <text x={PANE_TITLE.x} y={PANE_TITLE.baseline} fill={textColor} fontSize={PANE_TITLE.fontPx} fontWeight={600} pointerEvents={passThrough}>
                   {pane.title}
                 </text>
               )}
