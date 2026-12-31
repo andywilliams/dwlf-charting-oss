@@ -4,7 +4,9 @@ import { joinLabels, placeGuideLabels, type LabelledLine } from '../guideLabels'
 const RIGHT = 350;
 const WEEKLY = 1;
 const DAILY = 2;
-const line = (label: string, x: number, y: number, startTime?: number) => ({ label, x, y, startTime });
+const line = (label: string, x: number, y: number, startTime?: number, end = 390) => ({ label, x, y, startTime, end });
+const DSS = { text: 'DSS Oscillator', x: 12, baseline: 14, fontPx: 12 };
+const titleEnd = DSS.x + DSS.text.length * DSS.fontPx * 0.66;
 const place = (lines: Omit<LabelledLine, 'index'>[], more: object = {}) => {
   const placed = placeGuideLabels({ lines: lines.map((one, index) => ({ ...one, index })), right: RIGHT, paneHeight: 300, ...more });
   return lines.map((_, index) => placed.get(index) ?? null);
@@ -78,7 +80,23 @@ describe('placeGuideLabels', () => {
     expect(label!.x).toBeGreaterThan(12 + widthOf('DSS'));
   });
 
-  it('leaves a line outside the pane out of it, so it takes no visible label with it', () => {
+  it('does not push a label back onto the title to make room at the right edge', () => {
+    const placed = place([line('Previous month high', 0, 18, WEEKLY), line('Previous week high', 5, 22, DAILY)], { title: DSS });
+    placed.filter(Boolean).forEach((label) => expect(label!.x).toBeGreaterThan(titleEnd));
+    expect(placed.filter(Boolean).map((label) => label!.text)).toEqual(['Previous month high / week high']);
+  });
+
+  it('places the label of a line just below the pane, which still shows inside it', () => {
+    expect(place([line('W 61.8%', 0, 299, WEEKLY), line('W 65%', 0, 302, WEEKLY)])).toEqual([{ x: 12, text: 'W 61.8% / 65%' }, null]);
+    expect(place([line('W 127.2%', 340, 302, WEEKLY)])[0]!.x).toBeLessThan(RIGHT - widthOf('W 127.2%') + 1);
+  });
+
+  it('joins rather than slide a label past the end of its own line', () => {
+    expect(place([line('W 50.0%', 0, 100, WEEKLY), line('Gap', 20, 104, DAILY, 60)])).toEqual([{ x: 12, text: 'W 50.0% / Gap' }, null]);
+    expect(place([line('W 50.0%', 0, 100, WEEKLY), line('Gap', 20, 104, DAILY, 200)])[1]!.text).toBe('Gap');
+  });
+
+  it('leaves a line above the pane out of it, so it takes no visible label with it', () => {
     expect(place([line('W origin', 0, -3, WEEKLY), line('W 78.6%', 0, 4, WEEKLY)])).toEqual([{ x: 12, text: 'W origin' }, { x: 12, text: 'W 78.6%' }]);
   });
 });
@@ -89,8 +107,10 @@ describe('while the chart moves', () => {
     ...LEVELS.map(([name, at]) => line(`W ${name}`, Math.max(0, weeklyX), 150 + (at - 60) * zoom, WEEKLY)),
     ...LEVELS.map(([name, at]) => line(`D ${name}`, Math.max(0, dailyX), 150 + (70 - at) * zoom * 0.7, DAILY)),
   ];
+  /** Its label, 13 px high, reaches into the pane. */
+  const isShown = ({ y }: { y: number }) => y >= 0 && y - 13 <= 300;
   const boxesOf = (lines: Omit<LabelledLine, 'index'>[]) => place(lines)
-    .flatMap((label, i) => (label && lines[i].y >= 0 && lines[i].y <= 300 ? [{ ...label, y: lines[i].y }] : []));
+    .flatMap((label, i) => (label && isShown(lines[i]) ? [{ ...label, y: lines[i].y }] : []));
 
   it('at every zoom and drag position: no two labels touch, none is cut off, every level is named', () => {
     for (let zoom = 0.2; zoom < 4; zoom += 0.05) {
@@ -106,21 +126,22 @@ describe('while the chart moves', () => {
           });
         });
         const named = boxes.reduce((sum, { text }) => sum + text.split(' / ').length + Number(text.match(/ \+(\d+)$/)?.[1] ?? 0), 0);
-        expect(named).toBe(lines.filter(({ y }) => y >= 0 && y <= 300).length);
+        expect(named).toBe(lines.filter(isShown).length);
       }
     }
   });
 
-  it('dragging moves no label further than the chart moved, from one edge to the other, and changes no text', () => {
+  it.each([
+    ['two legs', [['W 50.0%', 100, WEEKLY, 90], ['D 65%', 104, DAILY, 0], ['D 61.8%', 110, DAILY, 0]], undefined],
+    ['three legs, the last near only the middle one', [['W 61.8%', 100, 1, 90], ['D 65%', 108, 2, 60], ['H 50%', 116, 3, 0]], undefined],
+    ['a pane title', [['W 50%', 22, WEEKLY, 60], ['D 65%', 32, DAILY, 0]], DSS],
+  ] as const)('dragging from one edge to the other moves no label further than the chart, and changes no text: %s', (_name, legsAt, title) => {
     let before: ReturnType<typeof place> | null = null;
-    for (let dailyX = 349; dailyX > -60; dailyX -= 1) {
-      const now = place([
-        line('W 50.0%', Math.max(0, dailyX - 90), 100, WEEKLY),
-        line('D 65%', Math.max(0, dailyX), 104, DAILY), line('D 61.8%', Math.max(0, dailyX), 110, DAILY),
-      ]);
+    for (let x = 349; x > -100; x -= 1) {
+      const now = place(legsAt.map(([label, y, start, ahead]) => line(label, Math.max(0, x - ahead), y, start)), { title });
       now.forEach((label, i) => {
         expect(label?.text).toBe((before ?? now)[i]?.text);
-        if (label && before) expect(Math.abs(label.x - before[i]!.x)).toBeLessThanOrEqual(1);
+        if (label && before) expect(Math.abs(label.x - before[i]!.x), `${label.text} at ${x}`).toBeLessThanOrEqual(1.001);
       });
       before = now;
     }

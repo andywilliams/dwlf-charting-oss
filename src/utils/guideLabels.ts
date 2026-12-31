@@ -20,8 +20,9 @@ export interface LabelledLine {
   label: string;
   /** Where the line starts in time. Lines that share it belong together, such as the levels of one Fibonacci leg. */
   startTime?: number;
-  /** Where the line starts on screen. */
+  /** Where the line starts on screen, and where it ends. */
   x: number;
+  end: number;
   y: number;
 }
 
@@ -89,34 +90,46 @@ const textOf = ({ lines }: Group) => joinLabels(lines.map(({ label }) => label))
 
 const areNear = (a: { baseline: number }, b: { baseline: number }) => Math.abs(a.baseline - b.baseline) < GUIDE_LABEL_FONT_PX;
 
-/** Each label at the start of its line, or as far right of it as it takes to clear the labels of earlier starts and the title. */
-const slideRight = (groups: Group[], title: Omit<Box, 'group'> | null): Box[] => {
+type Title = Omit<Box, 'group'>;
+/** Two groups that do not fit beside each other and have to share a label. */
+type Crowded = [Group, Group];
+
+const endOf = ({ x, width }: Title) => x + width + GAP_PX;
+const lineEndOf = ({ lines }: Group) => Math.max(...lines.map(({ end }) => end));
+
+/**
+ * Each label at the start of its line, or right of the title and of every earlier label near its height. Never on the
+ * near side of an earlier label, even where it would fit: it would hop across as the chart is dragged.
+ */
+const slideRight = (groups: Group[], title: Title | null): Box[] | { crowded: Crowded } => {
   const boxes: Box[] = [];
   for (const group of groups) {
     const box = { x: group.anchor.x + INSET_PX, width: widthOf(textOf(group)), baseline: leadOf(group).y - GUIDE_LABEL_RISE_PX, group };
-    const near = [...(title ? [title] : []), ...boxes].filter(other => areNear(other, box));
-    const touched = () => near.find(other => box.x < other.x + other.width + GAP_PX && other.x < box.x + box.width + GAP_PX);
-    for (let other = touched(); other; other = touched()) box.x = other.x + other.width + GAP_PX;
+    if (title && areNear(title, box)) box.x = Math.max(box.x, endOf(title));
+    const last = boxes.filter(other => areNear(other, box)).sort((a, b) => endOf(b) - endOf(a))[0];
+    if (last && endOf(last) > box.x) {
+      box.x = endOf(last);
+      // Past the end of its own line it would read as another line's label.
+      if (box.x >= lineEndOf(group)) return { crowded: [last.group, group] };
+    }
     boxes.push(box);
   }
   return boxes;
 };
 
-/** Moves what would run past `right` back, and what it then reaches with it. Returns two groups to join where that is too much. */
-const slideLeft = (boxes: Box[], right: number): [Group, Group] | null => {
+/** Moves what would run past `right` back, and what it then reaches with it. */
+const slideLeft = (boxes: Box[], title: Title | null, right: number): Box[] | { crowded: Crowded } => {
   const done: Box[] = [];
-  for (const box of [...boxes].sort((a, b) => b.x - a.x)) {
+  for (const box of [...boxes].reverse()) {
     const next = done.filter(other => areNear(other, box)).sort((a, b) => a.x - b.x)[0];
-    const room = Math.min(right, next ? next.x - GAP_PX : right) - box.width;
+    const room = (next ? next.x - GAP_PX : right) - box.width;
+    const leftmost = title && areNear(title, box) ? endOf(title) : 0;
     // Beyond rounding only: a label with room enough must stay exactly where it is.
-    if (box.x - room > 0.01) box.x = room;
-    if (box.x < 0) {
-      if (next) return [box.group, next.group];
-      box.x = 0;
-    }
-    done.push(box);
+    const x = box.x - room > 0.01 ? room : box.x;
+    if (x < leftmost && next) return { crowded: [box.group, next.group] };
+    done.push({ ...box, x: Math.max(0, x) });
   }
-  return null;
+  return done;
 };
 
 /**
@@ -124,25 +137,30 @@ const slideLeft = (boxes: Box[], right: number): [Group, Group] | null => {
  *
  * A label that touches nothing stays 12 px inside the start of its line. Labels that would touch are joined when their
  * lines start together. Otherwise the label of the later start slides right along its own line, past the earlier one. A
- * label that would run past `right` slides left, and pushes the one beside it. Sliding is smooth while the chart is
- * dragged. Only labels that do not fit side by side across the whole pane are joined although their lines start apart.
+ * label that would run past `right` slides left, and pushes the one beside it. Dragging sideways moves a label no
+ * further than the chart. Lines that start apart share a label only where there is no room for both: side by side
+ * across the pane, or on a line that ends before its label would begin.
  */
 export const placeGuideLabels = (
   { lines, right, paneHeight, title }: { lines: LabelledLine[]; right: number; paneHeight: number; title?: { text: string; x: number; baseline: number; fontPx: number } },
 ): Map<number, PlacedLabel> => {
-  const isInPane = ({ y }: LabelledLine) => y >= 0 && y <= paneHeight;
+  const isShown = ({ y }: LabelledLine) => y >= 0 && y - GUIDE_LABEL_RISE_PX - CAP_PX <= paneHeight;
   const placed = new Map<number, PlacedLabel>(
-    lines.filter(line => !isInPane(line)).map(line => [line.index, { x: line.x + INSET_PX, text: line.label }]),
+    lines.filter(line => !isShown(line)).map(line => [line.index, { x: line.x + INSET_PX, text: line.label }]),
   );
   const titleBox = title ? { x: title.x, width: widthOf(title.text, title.fontPx), baseline: title.baseline } : null;
+  const layOut = (groups: Group[]) => {
+    const boxes = slideRight(groups, titleBox);
+    return 'crowded' in boxes ? boxes : slideLeft(boxes, titleBox, right);
+  };
 
-  let groups = groupByStart(lines.filter(isInPane));
-  let boxes = slideRight(groups, titleBox);
-  for (let tooMany = slideLeft(boxes, right); tooMany; tooMany = slideLeft(boxes, right)) {
-    const [a, b] = tooMany;
+  let groups = groupByStart(lines.filter(isShown));
+  let result = layOut(groups);
+  while ('crowded' in result) {
+    const [a, b] = result.crowded;
     groups = [...groups.filter(group => group !== a && group !== b), merge(a, b)].sort((one, other) => byStart(one.anchor, other.anchor));
-    boxes = slideRight(groups, titleBox);
+    result = layOut(groups);
   }
-  for (const { x, group } of boxes) placed.set(leadOf(group).index, { x, text: textOf(group) });
+  for (const { x, group } of result) placed.set(leadOf(group).index, { x, text: textOf(group) });
   return placed;
 };

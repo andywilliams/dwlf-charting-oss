@@ -2790,8 +2790,8 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           // lines start together.
           const hostGuides = chartSpec.panes.find(({ id }) => id === pane.id)?.guides;
           const guideLabels = placeGuideLabels({
-            lines: guideLines.flatMap(({ guide, index, x1, y: lineY }) => (
-              guide.label ? [{ index, label: guide.label, startTime: hostGuides?.[index]?.startTime, x: x1, y: lineY }] : []
+            lines: guideLines.flatMap(({ guide, index, x1, x2, y: lineY }) => (
+              guide.label ? [{ index, label: guide.label, startTime: hostGuides?.[index]?.startTime, x: x1, end: x2, y: lineY }] : []
             )),
             right: width - (pane.hideYAxis ? 0 : Y_AXIS_WIDTH_PX),
             paneHeight,
