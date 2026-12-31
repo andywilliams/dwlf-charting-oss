@@ -96,6 +96,11 @@ describe('placeGuideLabels', () => {
     expect(place([line('W 50.0%', 0, 100, WEEKLY), line('Gap', 20, 104, DAILY, 200)])[1]!.text).toBe('Gap');
   });
 
+  it('slides labels left at the right edge, rather than join them, when their lines run on to it', () => {
+    const placed = place([line('W 50.0%', 300, 100, 1), line('D 50.0%', 305, 104, 2), line('H 50.0%', 310, 108, 3)]);
+    expect(placed.map((label) => label?.text)).toEqual(['W 50.0%', 'D 50.0%', 'H 50.0%']);
+  });
+
   it('leaves a line above the pane out of it, so it takes no visible label with it', () => {
     expect(place([line('W origin', 0, -3, WEEKLY), line('W 78.6%', 0, 4, WEEKLY)])).toEqual([{ x: 12, text: 'W origin' }, { x: 12, text: 'W 78.6%' }]);
   });
@@ -132,19 +137,21 @@ describe('while the chart moves', () => {
   });
 
   it.each([
-    ['two legs', [['W 50.0%', 100, WEEKLY, 90], ['D 65%', 104, DAILY, 0], ['D 61.8%', 110, DAILY, 0]], undefined],
-    ['three legs, the last near only the middle one', [['W 61.8%', 100, 1, 90], ['D 65%', 108, 2, 60], ['H 50%', 116, 3, 0]], undefined],
-    ['a pane title', [['W 50%', 22, WEEKLY, 60], ['D 65%', 32, DAILY, 0]], DSS],
-  ] as const)('dragging from one edge to the other moves no label further than the chart, and changes no text: %s', (_name, legsAt, title) => {
+    ['two legs: none', 0, [['W 50.0%', 100, WEEKLY, 90], ['D 65%', 104, DAILY, 0], ['D 61.8%', 110, DAILY, 0]], undefined],
+    ['three legs, the last near only the middle one: one', 1, [['W 61.8%', 100, 1, 90], ['D 65%', 108, 2, 60], ['H 50%', 116, 3, 0]], undefined],
+    ['two legs under a pane title: one', 1, [['W 50%', 22, WEEKLY, 60], ['D 65%', 32, DAILY, 0]], DSS],
+  ] as const)('dragged from one edge to the other, no label changes its text, and it hops further than the chart moved at most this often. %s', (_name, most, legsAt, title) => {
+    const hops = legsAt.map(() => 0);
     let before: ReturnType<typeof place> | null = null;
     for (let x = 349; x > -100; x -= 1) {
       const now = place(legsAt.map(([label, y, start, ahead]) => line(label, Math.max(0, x - ahead), y, start)), { title });
       now.forEach((label, i) => {
         expect(label?.text).toBe((before ?? now)[i]?.text);
-        if (label && before) expect(Math.abs(label.x - before[i]!.x), `${label.text} at ${x}`).toBeLessThanOrEqual(1.001);
+        if (label && before && Math.abs(label.x - before[i]!.x) > 1.001) hops[i] += 1;
       });
       before = now;
     }
+    expect(Math.max(...hops)).toBeLessThanOrEqual(most);
   });
 
   it('zooming joins two labels once and does not flicker', () => {

@@ -98,19 +98,21 @@ const endOf = ({ x, width }: Title) => x + width + GAP_PX;
 const lineEndOf = ({ lines }: Group) => Math.max(...lines.map(({ end }) => end));
 
 /**
- * Each label at the start of its line, or right of the title and of every earlier label near its height. Never on the
- * near side of an earlier label, even where it would fit: it would hop across as the chart is dragged.
+ * Each label at the start of its line, or as far right of it as it takes to clear the title and the labels of earlier
+ * starts. It may stay on the near side of a label that was itself pushed: keeping all of them in start order would
+ * chain so many together on a phone that they run out of room.
  */
-const slideRight = (groups: Group[], title: Title | null): Box[] | { crowded: Crowded } => {
+const slideRight = (groups: Group[], title: Title | null, right: number): Box[] | { crowded: Crowded } => {
   const boxes: Box[] = [];
   for (const group of groups) {
     const box = { x: group.anchor.x + INSET_PX, width: widthOf(textOf(group)), baseline: leadOf(group).y - GUIDE_LABEL_RISE_PX, group };
-    if (title && areNear(title, box)) box.x = Math.max(box.x, endOf(title));
-    const last = boxes.filter(other => areNear(other, box)).sort((a, b) => endOf(b) - endOf(a))[0];
-    if (last && endOf(last) > box.x) {
-      box.x = endOf(last);
-      // Past the end of its own line it would read as another line's label.
-      if (box.x >= lineEndOf(group)) return { crowded: [last.group, group] };
+    const near: (Title & { group?: Group })[] = [...(title ? [title] : []), ...boxes].filter(other => areNear(other, box));
+    const touched = () => near.find(other => box.x < endOf(other) && other.x < endOf(box));
+    for (let other = touched(); other; other = touched()) {
+      box.x = endOf(other);
+      // Past the end of its own line it would read as another line's label. A line that reaches `right` has no such end:
+      // its label slides back left.
+      if (other.group && lineEndOf(group) < right && box.x >= lineEndOf(group)) return { crowded: [other.group, group] };
     }
     boxes.push(box);
   }
@@ -120,7 +122,7 @@ const slideRight = (groups: Group[], title: Title | null): Box[] | { crowded: Cr
 /** Moves what would run past `right` back, and what it then reaches with it. */
 const slideLeft = (boxes: Box[], title: Title | null, right: number): Box[] | { crowded: Crowded } => {
   const done: Box[] = [];
-  for (const box of [...boxes].reverse()) {
+  for (const box of [...boxes].sort((a, b) => b.x - a.x)) {
     const next = done.filter(other => areNear(other, box)).sort((a, b) => a.x - b.x)[0];
     const room = (next ? next.x - GAP_PX : right) - box.width;
     const leftmost = title && areNear(title, box) ? endOf(title) : 0;
@@ -137,9 +139,11 @@ const slideLeft = (boxes: Box[], title: Title | null, right: number): Box[] | { 
  *
  * A label that touches nothing stays 12 px inside the start of its line. Labels that would touch are joined when their
  * lines start together. Otherwise the label of the later start slides right along its own line, past the earlier one. A
- * label that would run past `right` slides left, and pushes the one beside it. Dragging sideways moves a label no
- * further than the chart. Lines that start apart share a label only where there is no room for both: side by side
- * across the pane, or on a line that ends before its label would begin.
+ * label that would run past `right` slides left, and pushes the one beside it. Lines that start apart share a label only
+ * where there is no room for both: side by side across the pane, or on a line that ends before its label would begin.
+ *
+ * Dragging sideways moves the labels of two legs no further than the chart. With more labels near one height, one can
+ * hop across its neighbour once, where it stops or starts to fit beside it.
  */
 export const placeGuideLabels = (
   { lines, right, paneHeight, title }: { lines: LabelledLine[]; right: number; paneHeight: number; title?: { text: string; x: number; baseline: number; fontPx: number } },
@@ -150,7 +154,7 @@ export const placeGuideLabels = (
   );
   const titleBox = title ? { x: title.x, width: widthOf(title.text, title.fontPx), baseline: title.baseline } : null;
   const layOut = (groups: Group[]) => {
-    const boxes = slideRight(groups, titleBox);
+    const boxes = slideRight(groups, titleBox, right);
     return 'crowded' in boxes ? boxes : slideLeft(boxes, titleBox, right);
   };
 
