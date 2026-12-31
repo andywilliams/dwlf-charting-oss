@@ -2786,9 +2786,12 @@ const DWLFChart = forwardRef<DwlfChartHandle, DWLFChartProps>(function DWLFChart
           const ticks = scale.ticks ? scale.ticks(4) : d3.scaleLinear().domain(scale.domain).ticks(4);
           const hoverInfo = hover?.perPane[pane.id];
           const guideLines = visibleGuides(pane.guides, scale, xScale, width);
+          // Compressed gaps give every start before the visible candles the same place, so ask the host's own spec which
+          // lines start together.
+          const hostGuides = chartSpec.panes.find(({ id }) => id === pane.id)?.guides;
           const guideLabels = placeGuideLabels({
             lines: guideLines.flatMap(({ guide, index, x1, y: lineY }) => (
-              guide.label ? [{ index, label: guide.label, startTime: guide.startTime, x: x1, y: lineY }] : []
+              guide.label ? [{ index, label: guide.label, startTime: hostGuides?.[index]?.startTime, x: x1, y: lineY }] : []
             )),
             right: width - (pane.hideYAxis ? 0 : Y_AXIS_WIDTH_PX),
             paneHeight,
