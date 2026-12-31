@@ -31,6 +31,6 @@ describe('level labels on the chart', () => {
   it.each([['real time', false], ['compressed gaps', true]])('fits the label of a line that starts at the last candle (%s)', (_name, compressGaps) => {
     const { lines, labels } = draw([guide('W 127.2%', 100, 58)], { compressGaps });
     expect(lines).toBe(1);
-    expect(labels[0].x + labels[0].text.length * 6.7).toBeLessThanOrEqual(WIDTH - 40 + 1);
+    expect(labels[0].x + labels[0].text.length * 7.2).toBeLessThanOrEqual(WIDTH - 40 + 1);
   });
 });

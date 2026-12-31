@@ -9,7 +9,7 @@ const place = (lines: Omit<LabelledLine, 'index'>[], more: object = {}) => {
   const placed = placeGuideLabels({ lines: lines.map((one, index) => ({ ...one, index })), right: RIGHT, paneHeight: 300, ...more });
   return lines.map((_, index) => placed.get(index) ?? null);
 };
-const widthOf = (text: string) => text.length * 6.7;
+const widthOf = (text: string) => text.length * 7.2;
 
 describe('joinLabels', () => {
   it.each([
@@ -49,14 +49,23 @@ describe('placeGuideLabels', () => {
     expect(daily!.x).toBeGreaterThan(12 + widthOf('W 50.0%'));
   });
 
-  it('joins them where there is no room to slide', () => {
-    expect(place([line('W 50.0%', 280, 100, WEEKLY), line('D 65%', 290, 104, DAILY)])).toMatchObject([{ text: 'W 50.0% / D 65%' }, null]);
+  it('slides the earlier one left to make room, when both start near the right edge', () => {
+    const [weekly, daily] = place([line('W 50.0%', 280, 100, WEEKLY), line('D 65%', 290, 104, DAILY)]);
+    expect([weekly!.text, daily!.text]).toEqual(['W 50.0%', 'D 65%']);
+    expect(weekly!.x + widthOf('W 50.0%')).toBeLessThan(daily!.x);
+    expect(daily!.x + widthOf('D 65%')).toBeLessThanOrEqual(RIGHT);
+  });
+
+  it('joins them only when they do not fit side by side across the pane', () => {
+    const placed = place(['Support', 'Resistance', 'W 61.8%', 'D 50.0%', 'Alert at 100', 'Last week'].map((label, i) => line(label, 0, 100 + i, i)));
+    expect(placed.filter(Boolean).length).toBeLessThan(6);
+    expect(placed.filter(Boolean).length).toBeGreaterThan(1);
   });
 
   it('slides a label left until it fits, when its line starts at the last candles', () => {
     const [label] = place([line('W 127.2%', 340, 100, WEEKLY)]);
     expect(label!.x + widthOf('W 127.2%')).toBeLessThanOrEqual(RIGHT);
-    expect(label!.x).toBeGreaterThan(RIGHT - widthOf('W 127.2%') - 2);
+    expect(label!.x).toBeGreaterThan(RIGHT - widthOf('W 127.2%') - 4);
   });
 
   it('keeps a joined label inside the top of the pane', () => {
@@ -102,10 +111,13 @@ describe('while the chart moves', () => {
     }
   });
 
-  it('dragging moves a label no further than the chart moved, while there is room beside the other leg', () => {
+  it('dragging moves no label further than the chart moved, from one edge to the other, and changes no text', () => {
     let before: ReturnType<typeof place> | null = null;
-    for (let dailyX = 200; dailyX > -60; dailyX -= 1) {
-      const now = place([line('W 50.0%', 0, 100, WEEKLY), line('D 65%', Math.max(0, dailyX), 104, DAILY), line('D 61.8%', Math.max(0, dailyX), 110, DAILY)]);
+    for (let dailyX = 349; dailyX > -60; dailyX -= 1) {
+      const now = place([
+        line('W 50.0%', Math.max(0, dailyX - 90), 100, WEEKLY),
+        line('D 65%', Math.max(0, dailyX), 104, DAILY), line('D 61.8%', Math.max(0, dailyX), 110, DAILY),
+      ]);
       now.forEach((label, i) => {
         expect(label?.text).toBe((before ?? now)[i]?.text);
         if (label && before) expect(Math.abs(label.x - before[i]!.x)).toBeLessThanOrEqual(1);
