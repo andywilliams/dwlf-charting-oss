@@ -144,21 +144,20 @@ const slideLeft = (boxes: Box[], title: Title | null, right: number): Box[] | { 
  *
  * Dragging sideways moves the labels of two legs no further than the chart. With more labels near one height, one can
  * hop across its neighbour once, where it stops or starts to fit beside it.
+ *
+ * Lines outside the pane take part too: panes are not clipped, so their labels can show at its edges.
  */
 export const placeGuideLabels = (
-  { lines, right, paneHeight, title }: { lines: LabelledLine[]; right: number; paneHeight: number; title?: { text: string; x: number; baseline: number; fontPx: number } },
+  { lines, right, title }: { lines: LabelledLine[]; right: number; title?: { text: string; x: number; baseline: number; fontPx: number } },
 ): Map<number, PlacedLabel> => {
-  const isShown = ({ y }: LabelledLine) => y >= 0 && y - GUIDE_LABEL_RISE_PX - CAP_PX <= paneHeight;
-  const placed = new Map<number, PlacedLabel>(
-    lines.filter(line => !isShown(line)).map(line => [line.index, { x: line.x + INSET_PX, text: line.label }]),
-  );
+  const placed = new Map<number, PlacedLabel>();
   const titleBox = title ? { x: title.x, width: widthOf(title.text, title.fontPx), baseline: title.baseline } : null;
   const layOut = (groups: Group[]) => {
     const boxes = slideRight(groups, titleBox, right);
     return 'crowded' in boxes ? boxes : slideLeft(boxes, titleBox, right);
   };
 
-  let groups = groupByStart(lines.filter(isShown));
+  let groups = groupByStart(lines);
   let result = layOut(groups);
   while ('crowded' in result) {
     const [a, b] = result.crowded;

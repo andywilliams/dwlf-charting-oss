@@ -8,7 +8,7 @@ const line = (label: string, x: number, y: number, startTime?: number, end = 390
 const DSS = { text: 'DSS Oscillator', x: 12, baseline: 14, fontPx: 12 };
 const titleEnd = DSS.x + DSS.text.length * DSS.fontPx * 0.66;
 const place = (lines: Omit<LabelledLine, 'index'>[], more: object = {}) => {
-  const placed = placeGuideLabels({ lines: lines.map((one, index) => ({ ...one, index })), right: RIGHT, paneHeight: 300, ...more });
+  const placed = placeGuideLabels({ lines: lines.map((one, index) => ({ ...one, index })), right: RIGHT, ...more });
   return lines.map((_, index) => placed.get(index) ?? null);
 };
 const widthOf = (text: string) => text.length * 7.2;
@@ -101,8 +101,9 @@ describe('placeGuideLabels', () => {
     expect(placed.map((label) => label?.text)).toEqual(['W 50.0%', 'D 50.0%', 'H 50.0%']);
   });
 
-  it('leaves a line above the pane out of it, so it takes no visible label with it', () => {
-    expect(place([line('W origin', 0, -3, WEEKLY), line('W 78.6%', 0, 4, WEEKLY)])).toEqual([{ x: 12, text: 'W origin' }, { x: 12, text: 'W 78.6%' }]);
+  it('joins a line just above the pane with one just inside, on the line inside', () => {
+    expect(place([line('W origin', 0, -3, WEEKLY), line('W 78.6%', 0, 4, WEEKLY)])).toEqual([null, { x: 12, text: 'W origin / 78.6%' }]);
+    expect(place([line('W 127.2%', 340, -6, WEEKLY)])[0]!.x).toBeLessThan(RIGHT - widthOf('W 127.2%') + 1);
   });
 });
 
@@ -112,10 +113,8 @@ describe('while the chart moves', () => {
     ...LEVELS.map(([name, at]) => line(`W ${name}`, Math.max(0, weeklyX), 150 + (at - 60) * zoom, WEEKLY)),
     ...LEVELS.map(([name, at]) => line(`D ${name}`, Math.max(0, dailyX), 150 + (70 - at) * zoom * 0.7, DAILY)),
   ];
-  /** Its label, 13 px high, reaches into the pane. */
-  const isShown = ({ y }: { y: number }) => y >= 0 && y - 13 <= 300;
   const boxesOf = (lines: Omit<LabelledLine, 'index'>[]) => place(lines)
-    .flatMap((label, i) => (label && isShown(lines[i]) ? [{ ...label, y: lines[i].y }] : []));
+    .flatMap((label, i) => (label ? [{ ...label, y: lines[i].y }] : []));
 
   it('at every zoom and drag position: no two labels touch, none is cut off, every level is named', () => {
     for (let zoom = 0.2; zoom < 4; zoom += 0.05) {
@@ -131,7 +130,7 @@ describe('while the chart moves', () => {
           });
         });
         const named = boxes.reduce((sum, { text }) => sum + text.split(' / ').length + Number(text.match(/ \+(\d+)$/)?.[1] ?? 0), 0);
-        expect(named).toBe(lines.filter(isShown).length);
+        expect(named).toBe(lines.length);
       }
     }
   });
